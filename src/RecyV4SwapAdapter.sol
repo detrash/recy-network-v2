@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {SafeCast} from "lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol";
+import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
+import {Ownable2Step} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
 
 import {IPoolManager, IUnlockCallback, PoolKey, SwapParams, UniswapV4Math} from "./interfaces/IUniswapV4Minimal.sol";
 
@@ -36,7 +36,7 @@ interface ISwapRouter02Minimal {
 }
 
 /**
- * @title RecyV4SwapAdapter
+ * @title RecyV4SwapAdapter (V2 — FoT Rejection, V3 Partial-Fill Refunds & Explicit Pool Replacement)
  * @notice Bridges RecyTraceabilityCertificate's ISwapRouter interface onto Uniswap v4 PoolManager
  *         for registered v4 pools (e.g., cRECY/USDC), with optional Uniswap v3 SwapRouter02 fallback
  *         for external payment tokens (WETH/USDT/WBTC -> USDC).
@@ -73,17 +73,22 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
     event ResidualTokenSwept(address indexed token, address indexed to, uint256 amount);
 
     error ZeroAddress();
+    error InvalidContractAddress();
     error InvalidAmount();
     error InvalidTickSpacing();
     error UnexpectedEth();
     error OnlyPoolManager();
     error NoRouteConfigured();
+    error FeeOnTransferNotSupported();
     error SlippageExceeded(uint256 actual, uint256 expectedLimit);
     error ExcessiveInputSpent(uint256 spent, uint256 maxAllowed);
     error UnexpectedSwapDelta();
 
     constructor(address _poolManager, address _fallbackV3Router, address _initialOwner) Ownable(_initialOwner) {
-        if (_poolManager == address(0) || _initialOwner == address(0)) revert ZeroAddress();
+        if (_initialOwner == address(0)) revert ZeroAddress();
+        if (_poolManager == address(0) || _poolManager.code.length == 0) revert InvalidContractAddress();
+        if (_fallbackV3Router != address(0) && _fallbackV3Router.code.length == 0) revert InvalidContractAddress();
+
         poolManager = IPoolManager(_poolManager);
         fallbackV3Router = _fallbackV3Router;
     }
@@ -97,24 +102,21 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         return _v4Pools[routeKeyFor(tokenA, tokenB, fee)];
     }
 
-    function registerV4Pool(
-        address tokenA,
-        address tokenB,
-        uint24 fee,
-        int24 tickSpacing,
-        address hooks
-    ) external onlyOwner returns (bytes32 poolId) {
+    function registerV4Pool(address tokenA, address tokenB, uint24 fee, int24 tickSpacing, address hooks)
+        external
+        onlyOwner
+        returns (bytes32 poolId)
+    {
         if (tickSpacing <= 0) revert InvalidTickSpacing();
         (address c0, address c1) = UniswapV4Math.sortCurrencies(tokenA, tokenB);
         bytes32 rKey = keccak256(abi.encode(c0, c1, fee));
 
-        PoolKey memory key = PoolKey({
-            currency0: c0,
-            currency1: c1,
-            fee: fee,
-            tickSpacing: tickSpacing,
-            hooks: hooks
-        });
+        // Emit explicit removal before replacing an existing routeKey so indexers never miss pool rotations
+        if (hasV4Pool[rKey]) {
+            emit V4PoolRemoved(rKey);
+        }
+
+        PoolKey memory key = PoolKey({currency0: c0, currency1: c1, fee: fee, tickSpacing: tickSpacing, hooks: hooks});
 
         _v4Pools[rKey] = key;
         hasV4Pool[rKey] = true;
@@ -125,12 +127,17 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
 
     function removeV4Pool(address tokenA, address tokenB, uint24 fee) external onlyOwner {
         bytes32 rKey = routeKeyFor(tokenA, tokenB, fee);
+        if (!hasV4Pool[rKey]) revert NoRouteConfigured();
+
         delete _v4Pools[rKey];
         hasV4Pool[rKey] = false;
         emit V4PoolRemoved(rKey);
     }
 
     function setFallbackV3Router(address _newFallbackV3Router) external onlyOwner {
+        if (_newFallbackV3Router != address(0) && _newFallbackV3Router.code.length == 0) {
+            revert InvalidContractAddress();
+        }
         address previous = fallbackV3Router;
         fallbackV3Router = _newFallbackV3Router;
         emit FallbackV3RouterUpdated(previous, _newFallbackV3Router);
@@ -147,7 +154,13 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         if (params.recipient == address(0)) revert ZeroAddress();
 
         bytes32 rKey = routeKeyFor(params.tokenIn, params.tokenOut, params.fee);
-        IERC20(params.tokenIn).safeTransferFrom(msg.sender, address(this), params.amountIn);
+        IERC20 tokenIn = IERC20(params.tokenIn);
+
+        uint256 balBefore = tokenIn.balanceOf(address(this));
+        tokenIn.safeTransferFrom(msg.sender, address(this), params.amountIn);
+        if (tokenIn.balanceOf(address(this)) - balBefore != params.amountIn) {
+            revert FeeOnTransferNotSupported();
+        }
 
         if (hasV4Pool[rKey]) {
             PoolKey memory key = _v4Pools[rKey];
@@ -166,7 +179,7 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
                 revert SlippageExceeded(amountOutReceived, params.amountOutMinimum);
             }
             if (params.amountIn > amountInUsed) {
-                IERC20(params.tokenIn).safeTransfer(msg.sender, params.amountIn - amountInUsed);
+                tokenIn.safeTransfer(msg.sender, params.amountIn - amountInUsed);
             }
             return amountOutReceived;
         }
@@ -174,9 +187,24 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         address v3Router = fallbackV3Router;
         if (v3Router == address(0)) revert NoRouteConfigured();
 
-        IERC20(params.tokenIn).forceApprove(v3Router, params.amountIn);
+        uint256 v3BalBefore = tokenIn.balanceOf(address(this));
+        tokenIn.forceApprove(v3Router, params.amountIn);
         amountOut = ISwapRouter02Minimal(v3Router).exactInputSingle(params);
-        IERC20(params.tokenIn).forceApprove(v3Router, 0);
+        tokenIn.forceApprove(v3Router, 0);
+
+        if (amountOut < params.amountOutMinimum) {
+            revert SlippageExceeded(amountOut, params.amountOutMinimum);
+        }
+
+        // M-11: Refund any unspent input tokens on V3 partial fill (e.g., sqrtPriceLimitX96 hit)
+        uint256 v3BalAfter = tokenIn.balanceOf(address(this));
+        uint256 actualSpent = v3BalBefore > v3BalAfter ? v3BalBefore - v3BalAfter : 0;
+        if (actualSpent > params.amountIn) {
+            revert ExcessiveInputSpent(actualSpent, params.amountIn);
+        }
+        if (params.amountIn > actualSpent) {
+            tokenIn.safeTransfer(msg.sender, params.amountIn - actualSpent);
+        }
     }
 
     function exactOutputSingle(ISwapRouter02Minimal.ExactOutputSingleParams calldata params)
@@ -190,7 +218,13 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         if (params.recipient == address(0)) revert ZeroAddress();
 
         bytes32 rKey = routeKeyFor(params.tokenIn, params.tokenOut, params.fee);
-        IERC20(params.tokenIn).safeTransferFrom(msg.sender, address(this), params.amountInMaximum);
+        IERC20 tokenIn = IERC20(params.tokenIn);
+
+        uint256 balBefore = tokenIn.balanceOf(address(this));
+        tokenIn.safeTransferFrom(msg.sender, address(this), params.amountInMaximum);
+        if (tokenIn.balanceOf(address(this)) - balBefore != params.amountInMaximum) {
+            revert FeeOnTransferNotSupported();
+        }
 
         if (hasV4Pool[rKey]) {
             PoolKey memory key = _v4Pools[rKey];
@@ -209,7 +243,7 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
                 revert SlippageExceeded(amountOutReceived, params.amountOut);
             }
             if (params.amountInMaximum > amountInUsed) {
-                IERC20(params.tokenIn).safeTransfer(msg.sender, params.amountInMaximum - amountInUsed);
+                tokenIn.safeTransfer(msg.sender, params.amountInMaximum - amountInUsed);
             }
             return amountInUsed;
         }
@@ -217,13 +251,22 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         address v3Router = fallbackV3Router;
         if (v3Router == address(0)) revert NoRouteConfigured();
 
-        IERC20(params.tokenIn).forceApprove(v3Router, params.amountInMaximum);
+        uint256 v3BalBefore = tokenIn.balanceOf(address(this));
+        tokenIn.forceApprove(v3Router, params.amountInMaximum);
         amountIn = ISwapRouter02Minimal(v3Router).exactOutputSingle(params);
-        IERC20(params.tokenIn).forceApprove(v3Router, 0);
+        tokenIn.forceApprove(v3Router, 0);
 
-        if (params.amountInMaximum > amountIn) {
-            IERC20(params.tokenIn).safeTransfer(msg.sender, params.amountInMaximum - amountIn);
+        uint256 v3BalAfter = tokenIn.balanceOf(address(this));
+        uint256 actualSpent = v3BalBefore > v3BalAfter ? v3BalBefore - v3BalAfter : 0;
+        if (actualSpent > params.amountInMaximum) {
+            revert ExcessiveInputSpent(actualSpent, params.amountInMaximum);
         }
+
+        uint256 effectiveSpent = actualSpent > amountIn ? actualSpent : amountIn;
+        if (params.amountInMaximum > effectiveSpent) {
+            tokenIn.safeTransfer(msg.sender, params.amountInMaximum - effectiveSpent);
+        }
+        return effectiveSpent;
     }
 
     function _executeV4Swap(
@@ -261,9 +304,7 @@ contract RecyV4SwapAdapter is Ownable2Step, ReentrancyGuard, IUnlockCallback {
         int256 rawDelta = poolManager.swap(
             cb.key,
             SwapParams({
-                zeroForOne: cb.zeroForOne,
-                amountSpecified: cb.amountSpecified,
-                sqrtPriceLimitX96: cb.sqrtPriceLimitX96
+                zeroForOne: cb.zeroForOne, amountSpecified: cb.amountSpecified, sqrtPriceLimitX96: cb.sqrtPriceLimitX96
             }),
             ""
         );

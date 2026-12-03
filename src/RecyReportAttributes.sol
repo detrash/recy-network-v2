@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
+import {Ownable2Step} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
 
+/**
+ * @title RecyReportAttributes (V2 — JSON/SVG Sanitized Attribute Registry)
+ */
 contract RecyReportAttributes is Ownable2Step {
     string private constant DEFAULT_MATERIAL_SVG =
         "M264.4 95.01c-35.6-.06-80.2 11.19-124.2 34.09C96.27 152 61.45 182 41.01 211.3c-20.45 ";
@@ -23,7 +26,6 @@ contract RecyReportAttributes is Ownable2Step {
         "Chemical"
     ];
 
-    // Stores custom SVGs only for newly added or overridden material indices (saves >1M deploy gas)
     mapping(uint256 => string) private _customMaterialSvg;
 
     string[] public recycleType = [
@@ -50,14 +52,27 @@ contract RecyReportAttributes is Ownable2Step {
     ];
 
     event MaterialAdded(uint256 indexed index, string name);
+    event MaterialUpdated(uint256 indexed index, string name);
     event RecycleTypeAdded(uint256 indexed index, string name);
     event DisposalMethodAdded(uint256 indexed index, string name);
     event RecycleShapeAdded(uint256 indexed index, string name);
 
-    constructor() Ownable(msg.sender) {}
+    error EmptyValue();
+    error UnsafeCharacter();
+    error InvalidIndex();
+
+    constructor(address _initialOwner) Ownable(_initialOwner) {}
 
     function materialCount() external view returns (uint256) {
         return material.length;
+    }
+
+    function recycleTypeCount() external view returns (uint256) {
+        return recycleType.length;
+    }
+
+    function recycleShapeCount() external view returns (uint256) {
+        return recycleShape.length;
     }
 
     function disposalMethodCount() external view returns (uint256) {
@@ -65,33 +80,32 @@ contract RecyReportAttributes is Ownable2Step {
     }
 
     function getMaterial(uint256 index) public view returns (string memory) {
-        require(index < material.length, "RecyReportAttributes.getMaterial: Invalid index");
+        if (index >= material.length) revert InvalidIndex();
         return material[index];
     }
 
-    /// @notice ABI-compatible getter replacing the redundant storage array.
     function materialSvg(uint256 index) public view returns (string memory) {
         return getMaterialSvg(index);
     }
 
     function getMaterialSvg(uint256 index) public view returns (string memory) {
-        require(index < material.length, "RecyReportAttributes.getMaterialSvg: Invalid index");
+        if (index >= material.length) revert InvalidIndex();
         string memory custom = _customMaterialSvg[index];
         return bytes(custom).length > 0 ? custom : DEFAULT_MATERIAL_SVG;
     }
 
     function getRecycleType(uint256 index) public view returns (string memory) {
-        require(index < recycleType.length, "RecyReportAttributes.getRecycleType: Invalid index");
+        if (index >= recycleType.length) revert InvalidIndex();
         return recycleType[index];
     }
 
     function getDisposalMethod(uint256 index) public view returns (string memory) {
-        require(index < disposalMethod.length, "RecyReportAttributes.getDisposalMethod: Invalid index");
+        if (index >= disposalMethod.length) revert InvalidIndex();
         return disposalMethod[index];
     }
 
     function getRecycleShape(uint256 index) public view returns (string memory) {
-        require(index < recycleShape.length, "RecyReportAttributes.getRecycleShape: Invalid index");
+        if (index >= recycleShape.length) revert InvalidIndex();
         return recycleShape[index];
     }
 
@@ -121,32 +135,70 @@ contract RecyReportAttributes is Ownable2Step {
     }
 
     function addMaterial(string calldata newMaterial, string calldata newMaterialSvg) external onlyOwner {
-        require(bytes(newMaterial).length > 0, "RecyReportAttributes.addMaterial: Material name cannot be empty");
-        require(bytes(newMaterialSvg).length > 0, "RecyReportAttributes.addMaterial: Material SVG cannot be empty");
+        _validateJsonSafeString(newMaterial);
+        _validateSvgPath(newMaterialSvg);
+
         uint256 idx = material.length;
         material.push(newMaterial);
         _customMaterialSvg[idx] = newMaterialSvg;
         emit MaterialAdded(idx, newMaterial);
     }
 
+    function updateMaterial(uint256 index, string calldata newMaterial, string calldata newMaterialSvg)
+        external
+        onlyOwner
+    {
+        if (index == 0 || index >= material.length) revert InvalidIndex();
+        _validateJsonSafeString(newMaterial);
+        _validateSvgPath(newMaterialSvg);
+
+        material[index] = newMaterial;
+        _customMaterialSvg[index] = newMaterialSvg;
+        emit MaterialUpdated(index, newMaterial);
+    }
+
     function addRecycleType(string calldata newRecycleType) external onlyOwner {
-        require(bytes(newRecycleType).length > 0, "RecyReportAttributes.addRecycleType: Empty value");
+        _validateJsonSafeString(newRecycleType);
         uint256 idx = recycleType.length;
         recycleType.push(newRecycleType);
         emit RecycleTypeAdded(idx, newRecycleType);
     }
 
     function addDisposalMethod(string calldata newDisposalMethod) external onlyOwner {
-        require(bytes(newDisposalMethod).length > 0, "RecyReportAttributes.addDisposalMethod: Empty value");
+        _validateJsonSafeString(newDisposalMethod);
         uint256 idx = disposalMethod.length;
         disposalMethod.push(newDisposalMethod);
         emit DisposalMethodAdded(idx, newDisposalMethod);
     }
 
     function addRecycleShape(string calldata newRecycleShape) external onlyOwner {
-        require(bytes(newRecycleShape).length > 0, "RecyReportAttributes.addRecycleShape: Empty value");
+        _validateJsonSafeString(newRecycleShape);
         uint256 idx = recycleShape.length;
         recycleShape.push(newRecycleShape);
         emit RecycleShapeAdded(idx, newRecycleShape);
+    }
+
+    function _validateJsonSafeString(string calldata value) internal pure {
+        bytes calldata b = bytes(value);
+        uint256 len = b.length;
+        if (len == 0) revert EmptyValue();
+        for (uint256 i = 0; i < len; i++) {
+            bytes1 c = b[i];
+            if (c < 0x20 || c == 0x7f || c == 0x22 || c == 0x5c) {
+                revert UnsafeCharacter();
+            }
+        }
+    }
+
+    function _validateSvgPath(string calldata value) internal pure {
+        bytes calldata b = bytes(value);
+        uint256 len = b.length;
+        if (len == 0) revert EmptyValue();
+        for (uint256 i = 0; i < len; i++) {
+            bytes1 c = b[i];
+            if (c < 0x20 || c == 0x7f || c == 0x22 || c == 0x3c || c == 0x3e || c == 0x5c) {
+                revert UnsafeCharacter();
+            }
+        }
     }
 }

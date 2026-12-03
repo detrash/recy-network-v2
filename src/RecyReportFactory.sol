@@ -1,39 +1,25 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
+import {Ownable2Step} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {ERC1967Proxy} from "lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {RecyReport} from "./RecyReport.sol";
 
 /**
- * @title RecyReportFactory
- * @notice Owner-governed factory for deploying and administering official RecyReport UUPS proxy clusters.
+ * @title RecyReportFactory (V2 — Zero Lingering Deployer Roles & Atomic Proxy Upgrades)
  */
 contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
-    /// @notice Active RecyReport implementation contract used for new proxy deployments
     address public implementation;
-
-    /// @notice The RecyReportData contract address
     address public immutable dataContract;
 
-    /// @notice Array of all deployed proxy addresses
     address[] public deployedProxies;
-
-    /// @notice O(1) registry verifying whether a proxy was deployed by this factory
     mapping(address => bool) public isDeployedProxy;
-
-    /// @notice Mapping from proxy name to proxy address
     mapping(string => address) public proxyByName;
-
-    /// @notice Mapping from proxy address to proxy name
     mapping(address => string) public nameByProxy;
-
-    /// @notice Array of all proxy names for enumeration
     string[] public proxyNames;
 
-    /// @notice Events
     event ProxyDeployed(address indexed proxy, address indexed deployer, string indexed proxyName);
     event ImplementationUpdated(address indexed previousImplementation, address indexed newImplementation);
     event ProxyUpgraded(address indexed proxy, address indexed newImplementation, address indexed upgradedBy);
@@ -48,7 +34,6 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
     event RecyclerFundUpdated(address indexed proxy, address indexed recycler, address indexed fundWallet);
     event AuditorFundUpdated(address indexed proxy, address indexed auditor, address indexed fundWallet);
 
-    /// @notice Errors
     error InvalidImplementation();
     error InvalidDataContract();
     error InvalidTokenAddress();
@@ -57,7 +42,7 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
     error InvalidProxyName();
     error ProxyNotFound();
 
-    constructor(address _implementation, address _dataContract) Ownable(msg.sender) {
+    constructor(address _initialOwner, address _implementation, address _dataContract) Ownable(_initialOwner) {
         if (_implementation == address(0) || _implementation.code.length == 0) revert InvalidImplementation();
         if (_dataContract == address(0) || _dataContract.code.length == 0) revert InvalidDataContract();
 
@@ -65,9 +50,6 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
         dataContract = _dataContract;
     }
 
-    /**
-     * @notice Updates the default implementation used for future deployProxy() calls.
-     */
     function setImplementation(address _newImplementation) external onlyOwner {
         if (_newImplementation == address(0) || _newImplementation.code.length == 0) {
             revert InvalidImplementation();
@@ -78,7 +60,7 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
     }
 
     /**
-     * @notice Deploy a new official RecyReport proxy cluster (owner-only).
+     * @notice Deploys a new RecyReport UUPS proxy governed solely through this factory (no lingering caller roles).
      */
     function deployProxy(
         string memory name,
@@ -93,7 +75,7 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
     ) public nonReentrant onlyOwner returns (address proxy) {
         if (bytes(name).length == 0) revert InvalidProxyName();
         if (proxyByName[name] != address(0)) revert ProxyNameAlreadyExists();
-        if (tokenAddress == address(0)) revert InvalidTokenAddress();
+        if (tokenAddress == address(0) || tokenAddress.code.length == 0) revert InvalidTokenAddress();
         if (protocolAddress == address(0)) revert InvalidProtocolAddress();
 
         bytes memory initializeCall = abi.encodeWithSelector(
@@ -113,7 +95,6 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
         ERC1967Proxy newProxy = new ERC1967Proxy(implementation, initializeCall);
         proxy = address(newProxy);
 
-        // Effects first (CEI): record registry state before external role grants
         deployedProxies.push(proxy);
         isDeployedProxy[proxy] = true;
         proxyByName[name] = proxy;
@@ -121,13 +102,6 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
         proxyNames.push(name);
 
         emit ProxyDeployed(proxy, msg.sender, name);
-
-        // Interactions: grant admin and operational roles to the deploying owner
-        RecyReport report = RecyReport(proxy);
-        report.grantRole(report.DEFAULT_ADMIN_ROLE(), msg.sender);
-        report.grantRole(report.AUDITOR_ROLE(), msg.sender);
-        report.grantRole(report.RECYCLER_ROLE(), msg.sender);
-        report.grantRole(report.EMERGENCY_ROLE(), msg.sender);
 
         return proxy;
     }
@@ -146,17 +120,12 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
         returns (address[] memory proxies, uint256 total)
     {
         total = deployedProxies.length;
-
         if (offset >= total) {
             return (new address[](0), total);
         }
 
-        uint256 end = offset + limit;
-        if (end > total) {
-            end = total;
-        }
-
-        uint256 length = end - offset;
+        uint256 remaining = total - offset;
+        uint256 length = limit < remaining ? limit : remaining;
         proxies = new address[](length);
 
         for (uint256 i = 0; i < length; i++) {
@@ -302,14 +271,26 @@ contract RecyReportFactory is Ownable2Step, ReentrancyGuard {
         return recyReport.hasRole(recyReport.EMERGENCY_ROLE(), emergency);
     }
 
-    function upgradeProxy(address proxy, address newImplementation) external onlyOwner {
+    function upgradeProxy(address proxy, address newImplementation) external nonReentrant onlyOwner {
+        _upgradeProxy(proxy, newImplementation, "");
+    }
+
+    function upgradeProxyAndCall(address proxy, address newImplementation, bytes calldata data)
+        external
+        nonReentrant
+        onlyOwner
+    {
+        _upgradeProxy(proxy, newImplementation, data);
+    }
+
+    function _upgradeProxy(address proxy, address newImplementation, bytes memory data) internal {
         require(isDeployedProxy[proxy], "Proxy not deployed by factory");
         if (newImplementation == address(0) || newImplementation.code.length == 0) {
             revert InvalidImplementation();
         }
 
         emit ProxyUpgraded(proxy, newImplementation, msg.sender);
-        RecyReport(proxy).upgradeToAndCall(newImplementation, "");
+        RecyReport(proxy).upgradeToAndCall(newImplementation, data);
     }
 
     function setRecyclerFund(address proxy, address recycler, address fundWallet) external onlyOwner {

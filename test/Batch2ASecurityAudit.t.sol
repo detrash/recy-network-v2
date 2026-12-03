@@ -65,11 +65,11 @@ contract Batch2ASecurityAuditTest is Test {
 
     function setUp() public {
         crecy = new CRecy(admin, 2_138_428 * 1e18);
-        attributes = new RecyReportAttributes();
+        attributes = new RecyReportAttributes(address(this));
         svg = new RecyReportSvg();
         data = new RecyReportData(address(attributes), address(svg));
         impl = new RecyReport();
-        factory = new RecyReportFactory(address(impl), address(data));
+        factory = new RecyReportFactory(address(this), address(impl), address(data));
 
         address proxyAddr = factory.deployProxy(
             "Genesis Cluster",
@@ -106,8 +106,8 @@ contract Batch2ASecurityAuditTest is Test {
         rShapes = new uint32[](1);
         mats[0] = matId;
         amts[0] = amt;
-        rTypes[0] = 0;
-        rShapes[0] = 0;
+        rTypes[0] = 3;
+        rShapes[0] = 1;
     }
 
     // --- B2A-C01: Unauthorized wallet cannot deploy factory-registered proxy ---

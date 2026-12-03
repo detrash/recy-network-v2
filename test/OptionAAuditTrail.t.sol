@@ -45,13 +45,13 @@ contract OptionAAuditTrailTest is Test {
 
         crecy = new CRecy(address(this), 2_138_428 * 1e18);
         usdc = new OptionAMockUSDC();
-        staking = new cRECYStaking(address(crecy), address(this));
+        staking = new cRECYStaking(address(crecy), address(this), 0, 22_000_000 ether);
 
-        RecyReportAttributes attrs = new RecyReportAttributes();
+        RecyReportAttributes attrs = new RecyReportAttributes(address(this));
         RecyReportSvg svg = new RecyReportSvg();
         RecyReportData data = new RecyReportData(address(attrs), address(svg));
         RecyReport impl = new RecyReport();
-        factory = new RecyReportFactory(address(impl), address(data));
+        factory = new RecyReportFactory(address(this), address(impl), address(data));
 
         address proxyAddr = factory.deployProxy(
             "Genesis Cluster", "RECY-01", address(crecy), adminWallet, uint64(7 days), 60, 10, 20, 10
@@ -133,7 +133,7 @@ contract OptionAAuditTrailTest is Test {
 
         vm.startPrank(generator);
         usdc.approve(address(cert), 50 * 1e6);
-        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, 0);
+        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, uint64(vm.getBlockTimestamp() + 1 hours));
         vm.stopPrank();
 
         // 1. Plaintext per-report audit records

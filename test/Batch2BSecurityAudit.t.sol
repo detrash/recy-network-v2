@@ -23,7 +23,7 @@ contract Batch2BSecurityAuditTest is Test {
 
     function setUp() public {
         crecy = new CRecy(address(this), 1_000_000 * 1e18);
-        attributes = new RecyReportAttributes();
+        attributes = new RecyReportAttributes(address(this));
         svg = new RecyReportSvg();
         data = new RecyReportData(address(attributes), address(svg));
     }
@@ -58,28 +58,34 @@ contract Batch2BSecurityAuditTest is Test {
 
         // Epoch 1: 1 kg = 1 cRECY
         assertEq(RecyReward.calculateReward(ONE_KG_MG, 0), 1e18);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIRST_EPOCH - 1), 1e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIRST_EPOCH - 1e18), 1e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIRST_EPOCH - 1), 499_999_500_000_000_001);
 
         // Epoch 2: 1 kg = 0.5 cRECY
         assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIRST_EPOCH), 0.5e18);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SECOND_EPOCH - 1), 0.5e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SECOND_EPOCH - 0.5e18), 0.5e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SECOND_EPOCH - 1), 99_999_900_000_000_001);
 
         // Epoch 3: 1 kg = 0.1 cRECY
         assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SECOND_EPOCH), 0.1e18);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.THIRD_EPOCH - 1), 0.1e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.THIRD_EPOCH - 0.1e18), 0.1e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.THIRD_EPOCH - 1), 9_999_990_000_000_001);
 
         // Epoch 4: 1 kg = 0.01 cRECY
         assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.THIRD_EPOCH), 0.01e18);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FOURTH_EPOCH - 1), 0.01e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FOURTH_EPOCH - 0.01e18), 0.01e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FOURTH_EPOCH - 1), 99_999_900_000_001);
 
         // Epoch 5: 1 kg = 0.0001 cRECY (full 3,119,686 cRECY span, NOT 1 token wide)
         assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FOURTH_EPOCH), 0.0001e18);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIFTH_EPOCH - 1), 0.0001e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIFTH_EPOCH - 0.0001e18), 0.0001e18);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIFTH_EPOCH - 1), 2_815_326_031_676);
 
         // Epoch 6: 1 kg = 0.000002815328847 cRECY (2_815_328_847_004 wei)
         uint128 epoch6Reward = RecyReward.calculateReward(ONE_KG_MG, RecyReward.FIFTH_EPOCH);
         assertEq(epoch6Reward, 2_815_328_847_004);
-        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SIXTH_EPOCH - 1), 2_815_328_847_004);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SIXTH_EPOCH - epoch6Reward), epoch6Reward);
+        assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SIXTH_EPOCH - 1), 1);
 
         // Post-cap (>= 22M): 0 reward
         assertEq(RecyReward.calculateReward(ONE_KG_MG, RecyReward.SIXTH_EPOCH), 0);

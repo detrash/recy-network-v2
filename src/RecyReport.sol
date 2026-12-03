@@ -1,23 +1,34 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {IERC4906} from "@openzeppelin/contracts/interfaces/IERC4906.sol";
-import {IERC165} from "@openzeppelin/contracts/interfaces/IERC165.sol";
-import {ERC721Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC721/ERC721Upgradeable.sol";
-import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
-import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
+import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {SafeCast} from "lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol";
+import {IERC4906} from "lib/openzeppelin-contracts/contracts/interfaces/IERC4906.sol";
+import {IERC165} from "lib/openzeppelin-contracts/contracts/interfaces/IERC165.sol";
+import {ERC721Upgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/token/ERC721/ERC721Upgradeable.sol";
+import {
+    AccessControlUpgradeable
+} from "lib/openzeppelin-contracts-upgradeable/contracts/access/AccessControlUpgradeable.sol";
+import {Initializable} from "lib/openzeppelin-contracts-upgradeable/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {PausableUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/PausableUpgradeable.sol";
+import {
+    ReentrancyGuardUpgradeable
+} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/ReentrancyGuardUpgradeable.sol";
+import {RecyReportAttributes} from "./RecyReportAttributes.sol";
 import {RecyReportData} from "./RecyReportData.sol";
 import {RecyConstants} from "./lib/RecyConstants.sol";
 import {RecyTypes} from "./lib/RecyTypes.sol";
 import {RecyErrors} from "./lib/RecyErrors.sol";
 import {RecyReward} from "./lib/RecyReward.sol";
+
+interface IRecyDistributionGlobalView {
+    function getGlobalUnmintedShortfall() external view returns (uint256);
+    function isRegisteredReport(address reportContract) external view returns (bool);
+    function blacklistedReports(address reportContract) external view returns (bool);
+}
 
 contract RecyReport is
     Initializable,
@@ -45,23 +56,28 @@ contract RecyReport is
     event ReportInvalidated(uint256 indexed tokenId, address indexed validator, uint64 invalidationDate);
     event RewardClaimed(uint256 indexed tokenId, address indexed claimant, uint128 rewardAmount);
     event FundsWalletUpdated(address indexed signatory, address indexed fundAddress);
+    event DistributionContractUpdated(address indexed previousDistribution, address indexed newDistribution);
+    event ProtocolAddressUpdated(address indexed previousProtocol, address indexed newProtocol);
+    event UnlockDelayUpdated(uint64 previousDelay, uint64 newDelay);
+    event DataContractUpdated(address indexed previousData, address indexed newData);
 
     error InvalidReportStatus();
     error InvalidMaterials();
     error InvalidWasteAmount();
     error WasteAmountMismatch();
     error InvalidAttributeId();
+    error InvalidRecycleDate();
     error AuditorCannotBeRecycler();
     error AuditorCannotBeGenerator();
 
     address public protocolAddress;
 
     uint128 public nftNextId;
-    uint64 public unlockDelay; // Delay in seconds before the reward can be claimed
-    uint8 public shareRecycler; // Percentage of the reward that goes to the recycler
-    uint8 public shareValidator; // Percentage of the reward that goes to the validator
-    uint8 public shareGenerator; // Percentage of the reward that goes to the generator
-    uint8 public shareProtocol; // Percentage of the reward that goes to the protocol
+    uint64 public unlockDelay;
+    uint8 public shareRecycler;
+    uint8 public shareValidator;
+    uint8 public shareGenerator;
+    uint8 public shareProtocol;
 
     uint256 public rewardTotal;
     uint256 public rewardMinted; // Retained storage slot for UUPS upgrade compatibility
@@ -74,15 +90,15 @@ contract RecyReport is
 
     mapping(address => address) public funds;
 
-    // Appended storage (upgrade-safe): immutable original waste generator per report tokenId
+    // Appended V1.1.0 storage (upgrade-safe): immutable original waste generator per report tokenId
     mapping(uint256 => address) public reportGenerator;
 
-    // Reserved storage gap for future UUPS upgrades
-    uint256[49] private __gap;
+    // Appended V1.2.0 storage (consumes 1 slot from __gap): canonical RecyDistribution for global supply sync
+    address public distributionContract;
 
-    /**
-     * @notice Checks if caller is the original generator, current NFT owner, recycler, or validator of the report.
-     */
+    // Reserved storage gap for future UUPS upgrades
+    uint256[48] private __gap;
+
     modifier onlyTokenOwnerOrRecyclerOrAuditor(uint256 _tokenId) {
         address currentOwner = _ownerOf(_tokenId);
         if (currentOwner == address(0)) revert RecyErrors.NftNotExists();
@@ -146,17 +162,28 @@ contract RecyReport is
         shareGenerator = _shareGenerator;
         shareProtocol = _shareProtocol;
 
-        // Grant admin/operational roles strictly to initializer caller (factory); protocolAddress is fee sink only
         _grantRole(DEFAULT_ADMIN_ROLE, _msgSender());
         _grantRole(AUDITOR_ROLE, _msgSender());
         _grantRole(RECYCLER_ROLE, _msgSender());
         _grantRole(EMERGENCY_ROLE, _msgSender());
     }
 
+    /**
+     * @notice Atomic V1.2.0 upgrade initializer linking canonical RecyDistribution for global epoch accounting.
+     */
+    function initializeV2(address _distributionContract) external reinitializer(2) onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_distributionContract == address(0) || _distributionContract.code.length == 0) {
+            revert RecyErrors.AddressInvalid();
+        }
+        address previous = distributionContract;
+        distributionContract = _distributionContract;
+        emit DistributionContractUpdated(previous, _distributionContract);
+    }
+
     function _authorizeUpgrade(address newImplementation) internal override onlyRole(DEFAULT_ADMIN_ROLE) {}
 
     function version() public pure returns (string memory) {
-        return "1.1.0";
+        return "1.2.0";
     }
 
     function pauseRewardClaiming() external onlyRole(EMERGENCY_ROLE) {
@@ -191,9 +218,6 @@ contract RecyReport is
         return data.tokenJson(_tokenId, status[_tokenId], token, reward[_tokenId], info[_tokenId], materials[_tokenId]);
     }
 
-    /**
-     * @notice Mints a new empty Recycle Report NFT (strict CEI before _safeMint).
-     */
     function mintRecyReport() external nonReentrant whenNotPaused {
         uint256 nftId = nftNextId;
         nftNextId = SafeCast.toUint128(nftId + RecyConstants.NFT_ID_INCREMENT);
@@ -203,9 +227,6 @@ contract RecyReport is
         _safeMint(msg.sender, nftId);
     }
 
-    /**
-     * @notice Mints a new Recycle Report NFT with complete recycling data (strict CEI before _safeMint).
-     */
     function mintRecyReportResult(
         address _generator,
         uint64 _recycleDate,
@@ -241,10 +262,6 @@ contract RecyReport is
         _safeMint(_generator, nftId);
     }
 
-    /**
-     * @notice Populates an existing RECYCLE_CREATED NFT with recycling data.
-     * @dev Reverts if token does not exist or has already moved past RECYCLE_CREATED.
-     */
     function setRecyReportResult(
         uint256 _tokenId,
         uint64 _recycleDate,
@@ -293,7 +310,14 @@ contract RecyReport is
         }
         if (len == 0 || len > MAX_MATERIALS_PER_REPORT) revert InvalidMaterials();
         if (_wasteAmount == 0) revert InvalidWasteAmount();
-        if (_disposalMethod > type(uint8).max) revert InvalidAttributeId();
+        if (_recycleDate == 0 || _recycleDate > block.timestamp) revert InvalidRecycleDate();
+
+        RecyReportAttributes attrs = data.attributes();
+        uint256 maxMat = attrs.materialCount();
+        uint256 maxDisp = attrs.disposalMethodCount();
+        if (_disposalMethod == 0 || _disposalMethod >= maxDisp || _disposalMethod > type(uint8).max) {
+            revert InvalidAttributeId();
+        }
 
         RecyTypes.RecyInfo storage _info = info[_tokenId];
         _info.recycler = msg.sender;
@@ -305,16 +329,29 @@ contract RecyReport is
 
         for (uint256 i = 0; i < len; i++) {
             uint32 matId = _materials[i];
+            uint32 rType = _recycleTypes[i];
+            uint32 rShape = _recycleShapes[i];
             uint128 matAmt = _materialAmounts[i];
-            if (matId > type(uint8).max) revert InvalidAttributeId();
+
+            if (matId == 0 || matId >= maxMat || matId > type(uint8).max) revert InvalidAttributeId();
+            if (rType == 0 || rShape == 0) revert InvalidAttributeId();
+            // Compatible with both V1 and V2 RecyReportAttributes: verifies upper bounds cleanly
+            try attrs.getRecycleType(rType) returns (string memory) {}
+            catch {
+                revert InvalidAttributeId();
+            }
+            try attrs.getRecycleShape(rShape) returns (string memory) {}
+            catch {
+                revert InvalidAttributeId();
+            }
             if (matAmt == 0) revert InvalidWasteAmount();
 
             sumMaterialAmounts += matAmt;
             recyMaterials.push(
                 RecyTypes.RecyMaterials({
                     material: matId,
-                    recycleType: _recycleTypes[i],
-                    recycleShape: _recycleShapes[i],
+                    recycleType: rType,
+                    recycleShape: rShape,
                     disposalMethod: _disposalMethod,
                     amountRecycled: matAmt
                 })
@@ -325,7 +362,7 @@ contract RecyReport is
     }
 
     /**
-     * @notice Validates a completed recycling report and calculates rewards.
+     * @notice Validates a completed recycling report and calculates piecewise rewards against global committed supply.
      * @dev Enforces separation of duties: validator cannot be the report's recycler or generator.
      */
     function validateRecyReport(uint256 _tokenId) external nonReentrant whenNotPaused onlyRole(AUDITOR_ROLE) {
@@ -338,7 +375,7 @@ contract RecyReport is
         if (msg.sender == _info.recycler) revert AuditorCannotBeRecycler();
         if (msg.sender == generator) revert AuditorCannotBeGenerator();
 
-        uint128 computedReward = RecyReward.calculateReward(_info.wasteAmount, token.totalSupply());
+        uint128 computedReward = RecyReward.calculateReward(_info.wasteAmount, _computeEffectiveSupply());
         uint64 nowTs = SafeCast.toUint64(block.timestamp);
 
         _info.validator = msg.sender;
@@ -357,13 +394,17 @@ contract RecyReport is
 
     /**
      * @notice Permanently invalidates a completed recycling report on-chain.
+     * @dev Enforces full separation of duties: auditor cannot be the report's recycler or generator.
      */
     function invalidateRecyReport(uint256 _tokenId) external nonReentrant whenNotPaused onlyRole(AUDITOR_ROLE) {
         if (_ownerOf(_tokenId) == address(0)) revert RecyErrors.NftNotExists();
         require(status[_tokenId] == RecyConstants.RECYCLE_COMPLETED, RecyErrors.RecyReportNotCompleted());
 
         RecyTypes.RecyInfo storage _info = info[_tokenId];
+        address generator = _resolveGenerator(_tokenId);
+
         if (msg.sender == _info.recycler) revert AuditorCannotBeRecycler();
+        if (msg.sender == generator) revert AuditorCannotBeGenerator();
 
         uint64 nowTs = SafeCast.toUint64(block.timestamp);
         _info.validator = msg.sender;
@@ -375,9 +416,6 @@ contract RecyReport is
         emit ReportInvalidated(_tokenId, msg.sender, nowTs);
     }
 
-    /**
-     * @notice Claims and distributes rewards for a validated recycling report using SafeERC20 and exact remainder conservation.
-     */
     function claimRecyReportReward(uint256 _tokenId)
         public
         nonReentrant
@@ -403,8 +441,15 @@ contract RecyReport is
         uint256 genAmt = (uint256(ra) * shareGenerator) / RecyConstants.REWARD_TOTAL_PERCENTAGE;
         uint256 recAmt = (uint256(ra) * shareRecycler) / RecyConstants.REWARD_TOTAL_PERCENTAGE;
         uint256 valAmt = (uint256(ra) * shareValidator) / RecyConstants.REWARD_TOTAL_PERCENTAGE;
-        // Assign any rounding dust (0-3 wei) to protocolAddress so 100% of `ra` is conserved
-        uint256 proAmt = uint256(ra) - genAmt - recAmt - valAmt;
+        uint256 proAmt = (uint256(ra) * shareProtocol) / RecyConstants.REWARD_TOTAL_PERCENTAGE;
+        uint256 dust = uint256(ra) - genAmt - recAmt - valAmt - proAmt;
+
+        if (dust > 0) {
+            if (shareProtocol > 0) proAmt += dust;
+            else if (shareGenerator > 0) genAmt += dust;
+            else if (shareRecycler > 0) recAmt += dust;
+            else valAmt += dust;
+        }
 
         emit MetadataUpdate(_tokenId);
         emit RewardClaimed(_tokenId, msg.sender, ra);
@@ -424,9 +469,38 @@ contract RecyReport is
         }
     }
 
-    /**
-     * @notice Adapter view matching IRecyReport.getReportDetails for RecyTraceabilityCertificate.
-     */
+    function effectiveCommittedSupply() external view returns (uint256) {
+        return _computeEffectiveSupply();
+    }
+
+    function _computeEffectiveSupply() internal view returns (uint256 effectiveSupply) {
+        effectiveSupply = token.totalSupply();
+        address dist = distributionContract;
+        bool countedLocally = false;
+
+        if (dist != address(0)) {
+            IRecyDistributionGlobalView distView = IRecyDistributionGlobalView(dist);
+            try distView.getGlobalUnmintedShortfall() returns (uint256 globalShortfall) {
+                effectiveSupply += globalShortfall;
+                try distView.isRegisteredReport(address(this)) returns (bool registered) {
+                    if (registered) {
+                        try distView.blacklistedReports(address(this)) returns (bool blacklisted) {
+                            countedLocally = !blacklisted;
+                        } catch {}
+                    }
+                } catch {}
+            } catch {}
+        }
+
+        if (!countedLocally) {
+            uint256 unpaid = rewardTotal > rewardClaimed ? rewardTotal - rewardClaimed : 0;
+            uint256 bal = token.balanceOf(address(this));
+            if (unpaid > bal) {
+                effectiveSupply += (unpaid - bal);
+            }
+        }
+    }
+
     function getReportDetails(uint256 _tokenId)
         external
         view
@@ -450,7 +524,7 @@ contract RecyReport is
         recycler = _info.recycler;
         auditor = _info.validator;
         reportTimestamp = _info.recycleDate;
-        volumeGrams = uint256(_info.wasteAmount) / 1_000; // milligrams -> grams
+        volumeGrams = uint256(_info.wasteAmount) / 1_000;
         isValidated = (st == RecyConstants.RECYCLE_VALIDATED || st == RecyConstants.RECYCLE_REWARDED);
 
         RecyTypes.RecyMaterials[] storage mats = materials[_tokenId];
@@ -469,14 +543,43 @@ contract RecyReport is
         return _reward.rewardUnlockDate;
     }
 
-    /**
-     * @notice Sets or clears (address(0)) the payout fund wallet for a signatory.
-     * @dev Only callable by DEFAULT_ADMIN_ROLE.
-     */
+    function dataContract() external view returns (address) {
+        return address(data);
+    }
+
+    // --- Governance Setters ---
+
     function setFundsWallet(address _signatory, address _fundAddress) external onlyRole(DEFAULT_ADMIN_ROLE) {
         if (_signatory == address(0)) revert RecyErrors.AddressInvalid();
         funds[_signatory] = _fundAddress;
         emit FundsWalletUpdated(_signatory, _fundAddress);
+    }
+
+    function setProtocolAddress(address _newProtocol) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_newProtocol == address(0)) revert RecyErrors.AddressInvalid();
+        address previous = protocolAddress;
+        protocolAddress = _newProtocol;
+        emit ProtocolAddressUpdated(previous, _newProtocol);
+    }
+
+    function setUnlockDelay(uint64 _newUnlockDelay) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        uint64 previous = unlockDelay;
+        unlockDelay = _newUnlockDelay;
+        emit UnlockDelayUpdated(previous, _newUnlockDelay);
+    }
+
+    function setDistributionContract(address _newDistribution) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_newDistribution == address(0) || _newDistribution.code.length == 0) revert RecyErrors.AddressInvalid();
+        address previous = distributionContract;
+        distributionContract = _newDistribution;
+        emit DistributionContractUpdated(previous, _newDistribution);
+    }
+
+    function setDataContract(address _newData) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_newData == address(0) || _newData.code.length == 0) revert RecyErrors.AddressInvalid();
+        address previous = address(data);
+        data = RecyReportData(_newData);
+        emit DataContractUpdated(previous, _newData);
     }
 
     function _resolveGenerator(uint256 _tokenId) internal view returns (address) {

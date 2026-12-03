@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {ERC721Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC721/ERC721Upgradeable.sol";
-import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
-import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {Initializable} from "lib/openzeppelin-contracts-upgradeable/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {ERC721Upgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/token/ERC721/ERC721Upgradeable.sol";
+import {
+    AccessControlUpgradeable
+} from "lib/openzeppelin-contracts-upgradeable/contracts/access/AccessControlUpgradeable.sol";
+import {PausableUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/PausableUpgradeable.sol";
+import {
+    ReentrancyGuardUpgradeable
+} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/ReentrancyGuardUpgradeable.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {SafeCast} from "lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol";
 import {RecyTraceabilityMetadata} from "./lib/RecyTraceabilityMetadata.sol";
 
 interface IRecyReport {
+    struct RecyMaterialsView {
+        uint32 material;
+        uint32 recycleType;
+        uint32 recycleShape;
+        uint32 disposalMethod;
+        uint128 amountRecycled;
+    }
+
     function getReportDetails(uint256 reportId)
         external
         view
@@ -26,6 +38,8 @@ interface IRecyReport {
             uint64 reportTimestamp,
             bool isValidated
         );
+
+    function getRecyReportMaterials(uint256 reportId) external view returns (RecyMaterialsView[] memory);
 }
 
 interface IRecyReportFactory {
@@ -54,17 +68,15 @@ interface ISwapRouter02 {
     }
 
     function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut);
-
     function exactOutputSingle(ExactOutputSingleParams calldata params) external payable returns (uint256 amountIn);
 }
 
 /**
- * @title RecyTraceabilityCertificate
+ * @title RecyTraceabilityCertificate (V4 — MEV-Safe Deferred Buybacks & Full Multi-Material Ingestion)
  * @author Recy Network (Detrash Tecnologia Ltda)
- * @notice Consolidates validated RecyReports for a given actor and time period into a soulbound
- *         ERC-721 Waste Traceability Certificate with a full plaintext on-chain actor & report audit trail.
- *         Converts incoming payments to USDC, splits proceeds, executes slippage-protected USDC -> cRECY
- *         buybacks via RecyV4SwapAdapter, and queues failed or zero-min-out buybacks safely for treasury execution.
+ * @notice Consolidates validated RecyReports into a soulbound ERC-721 Waste Traceability Certificate
+ *         with exact per-material accounting, period-independent deduplication, deadline-guarded payments,
+ *         and strictly deferred treasury buybacks.
  */
 contract RecyTraceabilityCertificate is
     Initializable,
@@ -80,12 +92,13 @@ contract RecyTraceabilityCertificate is
     bytes32 public constant AUDITOR_ROLE = keccak256("AUDITOR_ROLE");
     bytes32 public constant UPGRADER_ROLE = keccak256("UPGRADER_ROLE");
     uint16 public constant BPS_DENOMINATOR = 10_000;
-    /// @notice Bounded to 50 reports/cert so worst-case consolidation stays strictly below Ethereum EIP-7825 (16.77M gas).
     uint256 public constant MAX_REPORTS_PER_CERTIFICATE = 50;
+    uint64 public constant AUDITOR_ESCROW_EXPIRY = 180 days;
 
     uint8 public constant BUYBACK_QUEUE_ZERO_MIN_OUT = 1;
     uint8 public constant BUYBACK_QUEUE_NO_ROUTER = 2;
     uint8 public constant BUYBACK_QUEUE_SWAP_FAILED = 3;
+    uint8 public constant BUYBACK_QUEUE_DEFERRED = 4;
 
     uint8 private constant ACTOR_GENERATOR_BIT = 1;
     uint8 private constant ACTOR_RECYCLER_BIT = 2;
@@ -136,6 +149,7 @@ contract RecyTraceabilityCertificate is
     }
 
     error InvalidTimePeriod();
+    error TransactionExpired(uint64 deadline, uint256 currentTime);
     error EmptyReportBatch();
     error ReportBatchTooLarge(uint256 provided, uint256 maxAllowed);
     error ZeroTotalVolume();
@@ -146,6 +160,7 @@ contract RecyTraceabilityCertificate is
     error ReportAlreadyConsolidatedInPeriod(
         address issuer, uint64 periodStart, uint64 periodEnd, address proxy, uint256 reportId
     );
+    error ReportAlreadyConsolidatedByIssuer(address issuer, address proxy, uint256 reportId);
     error CertificateDoesNotExist(uint256 certId);
     error CertificateAlreadyValidated(uint256 certId);
     error ConflictOfInterestAuditor(uint256 certId, address auditor);
@@ -154,12 +169,16 @@ contract RecyTraceabilityCertificate is
     error InvalidContractAddress();
     error SwapRouterNotConfigured();
     error InvalidPaymentAmount();
+    error PriceExceedsMaximum(uint256 requiredPrice, uint256 maxAllowed);
     error InsufficientPaymentReceived();
     error InvalidBuybackAmount();
     error InvalidBuybackSlippage();
     error InsufficientPendingBuyback(uint256 requested, uint256 available);
     error BuybackSlippageExceeded(uint256 actualOut, uint256 minOut);
     error CertificateIsSoulbound();
+    error EscrowNotExpired(uint64 expiryTimestamp, uint64 currentTime);
+    error NoEscrowToReclaim();
+    error UnauthorizedEscrowReclaim();
 
     event CertificateMinted(
         uint256 indexed certId,
@@ -195,15 +214,13 @@ contract RecyTraceabilityCertificate is
     );
 
     event BuybackExecuted(uint256 indexed certId, uint256 usdcIn, uint256 cRecyOut, address indexed recipient);
-
     event BuybackQueued(uint256 indexed certId, address indexed usdcToken, uint256 usdcAmount, uint8 reasonCode);
-
+    event BuybackPartialFillRefunded(address indexed usdcToken, uint256 refundedUsdc);
     event PendingBuybackExecuted(
         address indexed usdcToken, uint256 usdcIn, uint256 cRecyOut, address indexed recipient
     );
-
     event PendingBuybackSweptToAdmin(address indexed usdcToken, uint256 usdcAmount, address indexed adminWallet);
-
+    event AuditorEscrowReclaimed(uint256 indexed certId, address indexed recipient, uint256 usdcAmount);
     event PricingUpdated(address indexed usdcToken, uint256 newPriceInUsdc);
     event VolumetricPricingUpdated(
         address indexed usdcToken, uint256 pricePerKgInUsdc, uint256 minCertificatePriceInUsdc, uint64 updatedAt
@@ -212,8 +229,9 @@ contract RecyTraceabilityCertificate is
     event WalletsUpdated(address adminWallet, address buybackRecipient, address swapRouter, uint24 usdcToCRecyPoolFee);
     event LandfillTreatmentIdUpdated(uint8 newLandfillTreatmentId);
     event WhitelistedReportProxyUpdated(address indexed proxy, bool status);
+    event ReportFactoryUpdated(address indexed previousFactory, address indexed newFactory);
 
-    // --- V1 Storage Slots (preserve order for UUPS upgrades) ---
+    // --- V1 Storage Slots (preserve exact order for UUPS upgrades) ---
     IRecyReportFactory public reportFactory;
     IERC20 public usdcToken;
     IERC20 public cRecyToken;
@@ -243,7 +261,7 @@ contract RecyTraceabilityCertificate is
     uint256 public minCertificatePriceInUsdc;
     uint64 public pricingLastUpdatedAt;
 
-    // --- V3 Audit & On-Chain Auditability Storage (strictly appended; consumes 6 slots from __gap) ---
+    // --- V3 Audit & On-Chain Auditability Storage ---
     mapping(address => uint256) public pendingBuybackUsdc;
     mapping(uint256 => ConsolidatedReportRecord[]) private _certificateReports;
     mapping(uint256 => address[]) private _certGenerators;
@@ -251,7 +269,10 @@ contract RecyTraceabilityCertificate is
     mapping(uint256 => address[]) private _certReportAuditors;
     mapping(uint256 => mapping(address => uint8)) private _certActorFlags;
 
-    uint256[41] private __gap;
+    // --- V4 Security Hardening Storage (strictly appended; consumes 1 slot from __gap) ---
+    mapping(bytes32 => bool) public isReportConsolidatedByIssuer;
+
+    uint256[40] private __gap;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -300,6 +321,7 @@ contract RecyTraceabilityCertificate is
                 || _buybackRecipient == address(0)
         ) revert ZeroAddressNotAllowed();
         if (_usdcToken.code.length == 0 || _cRecyToken.code.length == 0) revert InvalidContractAddress();
+        if (_swapRouter != address(0) && _swapRouter.code.length == 0) revert InvalidContractAddress();
 
         reportFactory = IRecyReportFactory(_reportFactory);
         usdcToken = IERC20(_usdcToken);
@@ -326,6 +348,11 @@ contract RecyTraceabilityCertificate is
         _nextCertId = 1;
     }
 
+    /**
+     * @notice Consolidates validated reports into a soulbound traceability certificate.
+     * @dev Uses a distinct `uint64 deadline` parameter (replacing caller-controlled `minCRecyOut`)
+     *      and always defers buybacks to `pendingBuybackUsdc` for MEV-safe treasury execution.
+     */
     function mintCertificate(
         uint64 periodStart,
         uint64 periodEnd,
@@ -333,9 +360,11 @@ contract RecyTraceabilityCertificate is
         address payToken,
         uint24 payTokenToUsdcPoolFee,
         uint256 maxPayTokenIn,
-        uint256 minCRecyOut
+        uint64 deadline
     ) external nonReentrant whenNotPaused returns (uint256 certId) {
+        if (block.timestamp > deadline) revert TransactionExpired(deadline, block.timestamp);
         if (periodStart >= periodEnd || periodEnd > block.timestamp) revert InvalidTimePeriod();
+
         uint256 reportCount = reports.length;
         if (reportCount == 0) revert EmptyReportBatch();
         if (reportCount > MAX_REPORTS_PER_CERTIFICATE) {
@@ -371,16 +400,19 @@ contract RecyTraceabilityCertificate is
             if (auditorUsdc > 0) {
                 cert.auditorRewardEscrowUsdc = auditorUsdc;
             }
+        }
 
+        // L-06: Finalize ERC-721 ownership before external payment/swap interactions (no callback)
+        _mint(msg.sender, certId);
+
+        if (priceInUsdc > 0) {
             _collectPaymentAsUsdc(certId, priceInUsdc, payToken, payTokenToUsdcPoolFee, maxPayTokenIn);
-            _distributeUsdcProceeds(certId, adminUsdc, buybackUsdc, minCRecyOut);
+            _distributeUsdcProceeds(certId, adminUsdc, buybackUsdc);
         }
 
         emit CertificateMinted(
             certId, msg.sender, payToken, periodStart, periodEnd, reportCount, totalVol, sustainableVol, priceInUsdc
         );
-
-        _safeMint(msg.sender, certId);
     }
 
     function _consolidateReports(uint256 certId, uint64 periodStart, uint64 periodEnd, ReportRef[] calldata reports)
@@ -398,22 +430,28 @@ contract RecyTraceabilityCertificate is
                 revert UnregisteredReportProxy(ref.reportProxy);
             }
 
-            bytes32 consolidationKey =
-                keccak256(abi.encode(msg.sender, periodStart, periodEnd, ref.reportProxy, ref.reportId));
-            if (isReportConsolidatedByIssuerInPeriod[consolidationKey]) {
+            // M-01: Period-independent deduplication per issuer & report
+            bytes32 issuerReportKey = keccak256(abi.encode(msg.sender, ref.reportProxy, ref.reportId));
+            if (isReportConsolidatedByIssuer[issuerReportKey]) {
+                revert ReportAlreadyConsolidatedByIssuer(msg.sender, ref.reportProxy, ref.reportId);
+            }
+            isReportConsolidatedByIssuer[issuerReportKey] = true;
+
+            // Preserve legacy period-key mapping for backwards-compatible view queries
+            bytes32 periodKey = keccak256(abi.encode(msg.sender, periodStart, periodEnd, ref.reportProxy, ref.reportId));
+            if (isReportConsolidatedByIssuerInPeriod[periodKey]) {
                 revert ReportAlreadyConsolidatedInPeriod(
                     msg.sender, periodStart, periodEnd, ref.reportProxy, ref.reportId
                 );
             }
-            isReportConsolidatedByIssuerInPeriod[consolidationKey] = true;
+            isReportConsolidatedByIssuerInPeriod[periodKey] = true;
             _isReportInCertificate[certId][keccak256(abi.encode(ref.reportProxy, ref.reportId))] = true;
 
-            (uint256 volGrams, uint8 treatmentType) = _recordSingleReport(cert, certId, periodStart, periodEnd, ref);
+            (uint256 reportVol, uint256 reportSustVol) =
+                _recordSingleReport(cert, certId, periodStart, periodEnd, ref, landfillId);
 
-            totalVol += volGrams;
-            if (treatmentType != landfillId) {
-                sustainableVol += volGrams;
-            }
+            totalVol += reportVol;
+            sustainableVol += reportSustVol;
 
             unchecked {
                 ++i;
@@ -426,8 +464,9 @@ contract RecyTraceabilityCertificate is
         uint256 certId,
         uint64 periodStart,
         uint64 periodEnd,
-        ReportRef calldata ref
-    ) internal returns (uint256 volumeGrams, uint8 treatmentType) {
+        ReportRef calldata ref,
+        uint8 landfillId
+    ) internal returns (uint256 reportVol, uint256 reportSustVol) {
         ConsolidatedReportRecord memory rec;
         rec.reportProxy = ref.reportProxy;
         rec.reportId = ref.reportId;
@@ -444,9 +483,7 @@ contract RecyTraceabilityCertificate is
             reportValidated
         ) = IRecyReport(ref.reportProxy).getReportDetails(ref.reportId);
 
-        if (!reportValidated) {
-            revert ReportNotValidated(ref.reportProxy, ref.reportId);
-        }
+        if (!reportValidated) revert ReportNotValidated(ref.reportProxy, ref.reportId);
         if (rec.reportTimestamp < periodStart || rec.reportTimestamp > periodEnd) {
             revert ReportOutsidePeriod(ref.reportProxy, ref.reportId, rec.reportTimestamp);
         }
@@ -454,8 +491,50 @@ contract RecyTraceabilityCertificate is
             revert IssuerNotInvolvedInReport(ref.reportProxy, ref.reportId, msg.sender);
         }
 
+        // H-03: Ingest every material line item when supported by the report proxy
+        bool usedMultiMaterial = false;
+        try IRecyReport(ref.reportProxy).getRecyReportMaterials(ref.reportId) returns (
+            IRecyReport.RecyMaterialsView[] memory mats
+        ) {
+            uint256 matLen = mats.length;
+            if (matLen > 0) {
+                usedMultiMaterial = true;
+                for (uint256 j = 0; j < matLen;) {
+                    uint8 wType = SafeCast.toUint8(mats[j].material);
+                    uint8 tType = SafeCast.toUint8(mats[j].disposalMethod);
+                    uint256 grams = uint256(mats[j].amountRecycled) / 1_000;
+
+                    _accumulateMatrix(certId, wType, tType, grams);
+                    reportVol += grams;
+                    if (tType != 0 && tType != landfillId) {
+                        reportSustVol += grams;
+                    }
+                    unchecked {
+                        ++j;
+                    }
+                }
+            }
+        } catch {}
+
+        if (!usedMultiMaterial) {
+            _accumulateMatrix(certId, rec.wasteType, rec.treatmentType, rec.volumeGrams);
+            reportVol = rec.volumeGrams;
+            if (rec.treatmentType != 0 && rec.treatmentType != landfillId) {
+                reportSustVol = rec.volumeGrams;
+            }
+        }
+
+        rec.volumeGrams = reportVol;
         _storeReportAuditTrail(cert, certId, rec);
-        return (rec.volumeGrams, rec.treatmentType);
+    }
+
+    function _accumulateMatrix(uint256 certId, uint8 wasteType, uint8 treatmentType, uint256 grams) internal {
+        uint16 matrixKey = (uint16(wasteType) << 8) | uint16(treatmentType);
+        if (!_hasMatrixKey[certId][matrixKey]) {
+            _hasMatrixKey[certId][matrixKey] = true;
+            _activeMatrixKeys[certId].push(matrixKey);
+        }
+        _volumeMatrix[certId][wasteType][treatmentType] += grams;
     }
 
     function _storeReportAuditTrail(CertificateData storage cert, uint256 certId, ConsolidatedReportRecord memory rec)
@@ -470,14 +549,6 @@ contract RecyTraceabilityCertificate is
         _recordActor(certId, rec.reportAuditor, ACTOR_AUDITOR_BIT, _certReportAuditors[certId]);
 
         _certificateReports[certId].push(rec);
-
-        uint16 matrixKey = (uint16(rec.wasteType) << 8) | uint16(rec.treatmentType);
-        if (!_hasMatrixKey[certId][matrixKey]) {
-            _hasMatrixKey[certId][matrixKey] = true;
-            _activeMatrixKeys[certId].push(matrixKey);
-        }
-        _volumeMatrix[certId][rec.wasteType][rec.treatmentType] += rec.volumeGrams;
-
         cert.reportHashes.push(_hashReportRecord(rec));
 
         emit ReportConsolidated(
@@ -520,7 +591,7 @@ contract RecyTraceabilityCertificate is
         );
     }
 
-    function validateCertificate(uint256 certId) external nonReentrant onlyRole(AUDITOR_ROLE) {
+    function validateCertificate(uint256 certId) external nonReentrant whenNotPaused onlyRole(AUDITOR_ROLE) {
         CertificateData storage cert = _certificates[certId];
         if (cert.issuer == address(0)) revert CertificateDoesNotExist(certId);
         if (cert.isValidated) revert CertificateAlreadyValidated(certId);
@@ -543,12 +614,38 @@ contract RecyTraceabilityCertificate is
         }
     }
 
-    function executePendingBuyback(address _usdcToken, uint256 _amount, uint256 _minCRecyOut)
+    /**
+     * @notice Recovers locked auditor escrow back to the certificate issuer if unvalidated after 180 days.
+     */
+    function reclaimExpiredAuditorEscrow(uint256 certId) external nonReentrant {
+        CertificateData storage cert = _certificates[certId];
+        if (cert.issuer == address(0)) revert CertificateDoesNotExist(certId);
+        if (cert.isValidated) revert CertificateAlreadyValidated(certId);
+        if (msg.sender != cert.issuer && !hasRole(ADMIN_ROLE, msg.sender)) {
+            revert UnauthorizedEscrowReclaim();
+        }
+
+        uint64 expiry = cert.mintedAt + AUDITOR_ESCROW_EXPIRY;
+        if (block.timestamp < expiry) {
+            revert EscrowNotExpired(expiry, SafeCast.toUint64(block.timestamp));
+        }
+
+        uint256 amount = cert.auditorRewardEscrowUsdc;
+        if (amount == 0) revert NoEscrowToReclaim();
+        cert.auditorRewardEscrowUsdc = 0;
+
+        emit AuditorEscrowReclaimed(certId, cert.issuer, amount);
+        IERC20(cert.usdcTokenSnapshot).safeTransfer(cert.issuer, amount);
+    }
+
+    function executePendingBuyback(address _usdcToken, uint256 _amount, uint256 _minCRecyOut, uint64 _deadline)
         external
         nonReentrant
+        whenNotPaused
         onlyRole(ADMIN_ROLE)
         returns (uint256 cRecyOut)
     {
+        if (block.timestamp > _deadline) revert TransactionExpired(_deadline, block.timestamp);
         if (_usdcToken == address(0)) revert ZeroAddressNotAllowed();
         if (_amount == 0) revert InvalidBuybackAmount();
         if (_minCRecyOut == 0) revert InvalidBuybackSlippage();
@@ -560,6 +657,7 @@ contract RecyTraceabilityCertificate is
         pendingBuybackUsdc[_usdcToken] = available - _amount;
 
         IERC20 usdc = IERC20(_usdcToken);
+        uint256 usdcBefore = usdc.balanceOf(address(this));
         usdc.forceApprove(address(swapRouter), _amount);
 
         cRecyOut = swapRouter.exactInputSingle(
@@ -577,7 +675,16 @@ contract RecyTraceabilityCertificate is
         usdc.forceApprove(address(swapRouter), 0);
         if (cRecyOut < _minCRecyOut) revert BuybackSlippageExceeded(cRecyOut, _minCRecyOut);
 
-        emit PendingBuybackExecuted(_usdcToken, _amount, cRecyOut, buybackRecipient);
+        // M-02: Re-credit any USDC refunded from a V4/V3 partial fill back into pendingBuybackUsdc
+        uint256 usdcAfter = usdc.balanceOf(address(this));
+        uint256 actualSpent = usdcBefore > usdcAfter ? usdcBefore - usdcAfter : 0;
+        if (_amount > actualSpent) {
+            uint256 unspent = _amount - actualSpent;
+            pendingBuybackUsdc[_usdcToken] += unspent;
+            emit BuybackPartialFillRefunded(_usdcToken, unspent);
+        }
+
+        emit PendingBuybackExecuted(_usdcToken, actualSpent, cRecyOut, buybackRecipient);
     }
 
     function sweepPendingBuybackToAdmin(address _usdcToken, uint256 _amount)
@@ -609,6 +716,10 @@ contract RecyTraceabilityCertificate is
         uint256 usdcBefore = usdc.balanceOf(address(this));
 
         if (payToken == address(usdc)) {
+            // M-03: Enforce user slippage/price ceiling on direct USDC payments
+            if (maxPayTokenIn > 0 && priceInUsdc > maxPayTokenIn) {
+                revert PriceExceedsMaximum(priceInUsdc, maxPayTokenIn);
+            }
             usdc.safeTransferFrom(msg.sender, address(this), priceInUsdc);
         } else {
             if (address(swapRouter) == address(0)) revert SwapRouterNotConfigured();
@@ -648,50 +759,21 @@ contract RecyTraceabilityCertificate is
         }
     }
 
-    function _distributeUsdcProceeds(uint256 certId, uint256 adminUsdc, uint256 buybackUsdc, uint256 minCRecyOut)
-        internal
-    {
+    function _distributeUsdcProceeds(uint256 certId, uint256 adminUsdc, uint256 buybackUsdc) internal {
         IERC20 usdc = usdcToken;
 
         if (adminUsdc > 0) {
             usdc.safeTransfer(adminWallet, adminUsdc);
         }
 
+        // H-01: Always defer buybacks so callers cannot force sandwiched spot swaps with minCRecyOut = 1
         if (buybackUsdc > 0) {
-            if (address(swapRouter) == address(0)) {
-                pendingBuybackUsdc[address(usdc)] += buybackUsdc;
-                emit BuybackQueued(certId, address(usdc), buybackUsdc, BUYBACK_QUEUE_NO_ROUTER);
-            } else if (minCRecyOut == 0) {
-                pendingBuybackUsdc[address(usdc)] += buybackUsdc;
-                emit BuybackQueued(certId, address(usdc), buybackUsdc, BUYBACK_QUEUE_ZERO_MIN_OUT);
-            } else {
-                usdc.forceApprove(address(swapRouter), buybackUsdc);
-
-                try swapRouter.exactInputSingle(
-                    ISwapRouter02.ExactInputSingleParams({
-                        tokenIn: address(usdc),
-                        tokenOut: address(cRecyToken),
-                        fee: usdcToCRecyPoolFee,
-                        recipient: buybackRecipient,
-                        amountIn: buybackUsdc,
-                        amountOutMinimum: minCRecyOut,
-                        sqrtPriceLimitX96: 0
-                    })
-                ) returns (
-                    uint256 cRecyOut
-                ) {
-                    usdc.forceApprove(address(swapRouter), 0);
-                    emit BuybackExecuted(certId, buybackUsdc, cRecyOut, buybackRecipient);
-                } catch {
-                    usdc.forceApprove(address(swapRouter), 0);
-                    pendingBuybackUsdc[address(usdc)] += buybackUsdc;
-                    emit BuybackQueued(certId, address(usdc), buybackUsdc, BUYBACK_QUEUE_SWAP_FAILED);
-                }
-            }
+            pendingBuybackUsdc[address(usdc)] += buybackUsdc;
+            emit BuybackQueued(certId, address(usdc), buybackUsdc, BUYBACK_QUEUE_DEFERRED);
         }
     }
 
-    /// @dev Enforces strict soulbound semantics: certificates can only be minted to `cert.issuer`, never transferred or burned.
+    /// @dev Enforces strict soulbound semantics: mint-only, never transferable or burnable.
     function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
         if (_ownerOf(tokenId) != address(0)) {
             revert CertificateIsSoulbound();
@@ -799,6 +881,14 @@ contract RecyTraceabilityCertificate is
         return _isReportInCertificate[certId][keccak256(abi.encode(reportProxy, reportId))];
     }
 
+    function hasIssuerConsolidatedReport(address issuer, address reportProxy, uint256 reportId)
+        external
+        view
+        returns (bool)
+    {
+        return isReportConsolidatedByIssuer[keccak256(abi.encode(issuer, reportProxy, reportId))];
+    }
+
     function hasIssuerConsolidatedReportInPeriod(
         address issuer,
         uint64 periodStart,
@@ -861,6 +951,10 @@ contract RecyTraceabilityCertificate is
         if (_usdcToken.code.length == 0) revert InvalidContractAddress();
         usdcToken = IERC20(_usdcToken);
         certificatePriceInUsdc = _newPriceInUsdc;
+        // M-03: Clear volumetric rate so flat pricing takes effect immediately
+        pricePerKgInUsdc = 0;
+        minCertificatePriceInUsdc = 0;
+        pricingLastUpdatedAt = SafeCast.toUint64(block.timestamp);
         emit PricingUpdated(_usdcToken, _newPriceInUsdc);
     }
 
@@ -880,11 +974,23 @@ contract RecyTraceabilityCertificate is
         if (_adminWallet == address(0) || _buybackRecipient == address(0)) {
             revert ZeroAddressNotAllowed();
         }
+        if (_swapRouter != address(0) && _swapRouter.code.length == 0) {
+            revert InvalidContractAddress();
+        }
         adminWallet = _adminWallet;
         buybackRecipient = _buybackRecipient;
         swapRouter = ISwapRouter02(_swapRouter);
         usdcToCRecyPoolFee = _usdcToCRecyPoolFee;
         emit WalletsUpdated(_adminWallet, _buybackRecipient, _swapRouter, _usdcToCRecyPoolFee);
+    }
+
+    function setReportFactory(address _newReportFactory) external onlyRole(ADMIN_ROLE) {
+        if (_newReportFactory != address(0) && _newReportFactory.code.length == 0) {
+            revert InvalidContractAddress();
+        }
+        address previous = address(reportFactory);
+        reportFactory = IRecyReportFactory(_newReportFactory);
+        emit ReportFactoryUpdated(previous, _newReportFactory);
     }
 
     function setLandfillTreatmentId(uint8 _landfillTreatmentId) external onlyRole(ADMIN_ROLE) {

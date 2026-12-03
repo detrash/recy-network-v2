@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {Strings} from "lib/openzeppelin-contracts/contracts/utils/Strings.sol";
+import {Base64} from "lib/openzeppelin-contracts/contracts/utils/Base64.sol";
+import {ERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/ERC20.sol";
 import {RecyReportAttributes} from "./RecyReportAttributes.sol";
 import {RecyReportSvg} from "./RecyReportSvg.sol";
 import {RecyConstants} from "./lib/RecyConstants.sol";
@@ -11,8 +11,7 @@ import {RecyTypes} from "./lib/RecyTypes.sol";
 import {RecyErrors} from "./lib/RecyErrors.sol";
 
 /**
- * @title RecyReportData
- * @notice Generates valid JSON metadata and dynamic SVG images for RecyReport NFTs.
+ * @title RecyReportData (V2 — JSON-Escaped Metadata & Exact Sub-1 cRECY Decimal Formatting)
  */
 contract RecyReportData {
     RecyReportAttributes public immutable attributes;
@@ -106,7 +105,7 @@ contract RecyReportData {
         uint256 count = attributes.materialCount();
         for (uint256 i = 0; i < _materials.length; i++) {
             uint256 matIdx = _materials[i].material;
-            string memory matName = matIdx < count ? attributes.getMaterial(matIdx) : "Unknown";
+            string memory matName = matIdx < count ? _escapeJsonString(attributes.getMaterial(matIdx)) : "Unknown";
             materials = string.concat(
                 materials,
                 ',{"trait_type":"',
@@ -154,11 +153,11 @@ contract RecyReportData {
             uint256 rewardPaid = _status == RecyConstants.RECYCLE_REWARDED ? _reward.rewardAmount : 0;
             reward = string.concat(
                 ',{"trait_type":"Reward Claimed","value":',
-                Strings.toString(rewardPaid / RecyConstants.ONE_E18),
+                _formatTokenAmount(rewardPaid),
                 ',"max_value":',
-                Strings.toString(_reward.rewardAmount / RecyConstants.ONE_E18),
+                _formatTokenAmount(_reward.rewardAmount),
                 '},{"trait_type":"Reward Token","value":"',
-                _token.symbol(),
+                _escapeJsonString(_token.symbol()),
                 '"},{"display_type":"date","trait_type":"Reward Unlock Date","value":',
                 Strings.toString(_reward.rewardUnlockDate),
                 "}"
@@ -184,5 +183,62 @@ contract RecyReportData {
         } else {
             revert RecyErrors.RecyReportInvalidStatus();
         }
+    }
+
+    function _formatTokenAmount(uint256 amountWei) internal pure returns (string memory) {
+        uint256 whole = amountWei / RecyConstants.ONE_E18;
+        uint256 frac = amountWei % RecyConstants.ONE_E18;
+        if (frac == 0) {
+            return Strings.toString(whole);
+        }
+
+        bytes memory digits = new bytes(18);
+        uint256 temp = frac;
+        for (uint256 i = 18; i > 0; i--) {
+            digits[i - 1] = bytes1(uint8(48 + (temp % 10)));
+            temp /= 10;
+        }
+
+        uint256 trimmedLen = 18;
+        while (trimmedLen > 0 && digits[trimmedLen - 1] == 0x30) {
+            trimmedLen--;
+        }
+
+        bytes memory trimmed = new bytes(trimmedLen);
+        for (uint256 i = 0; i < trimmedLen; i++) {
+            trimmed[i] = digits[i];
+        }
+
+        return string.concat(Strings.toString(whole), ".", string(trimmed));
+    }
+
+    function _escapeJsonString(string memory input) internal pure returns (string memory) {
+        bytes memory src = bytes(input);
+        uint256 len = src.length;
+        uint256 outLen = 0;
+
+        for (uint256 i = 0; i < len; i++) {
+            bytes1 c = src[i];
+            if (c < 0x20 || c == 0x7f) continue;
+            if (c == 0x22 || c == 0x5c) {
+                outLen += 2;
+            } else {
+                outLen += 1;
+            }
+        }
+
+        bytes memory out = new bytes(outLen);
+        uint256 j = 0;
+        for (uint256 i = 0; i < len; i++) {
+            bytes1 c = src[i];
+            if (c < 0x20 || c == 0x7f) continue;
+            if (c == 0x22 || c == 0x5c) {
+                out[j++] = 0x5c;
+                out[j++] = c;
+            } else {
+                out[j++] = c;
+            }
+        }
+        return string(out);
     }
 }

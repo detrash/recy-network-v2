@@ -36,8 +36,8 @@ contract ReentrantCertReceiver is IERC721Receiver {
         cert = _cert;
     }
 
-    function executeLockForCert(uint256 amount, string calldata uri) external {
-        timeLock.lockForCertificate(amount, uri);
+    function executeLockForCert(uint256 amount, string calldata /* uri */) external {
+        timeLock.lockForCertificate(amount);
     }
 
     function onERC721Received(
@@ -79,10 +79,10 @@ contract Batch1SecurityAuditTest is Test {
 
     function setUp() public {
         crecy = new CRecy(admin, 12_000_000 * 1e18);
-        staking = new cRECYStaking(address(crecy), admin);
-        cert = new RecyCertificate(admin, address(crecy));
-        timeLock = new TimeLock(address(crecy), address(cert), admin, 1_000 * 1e18);
-        dist = new RecyDistribution(address(crecy));
+        staking = new cRECYStaking(address(crecy), admin, 0, 22_000_000 ether);
+        cert = new RecyCertificate(admin, 0, address(crecy));
+        timeLock = new TimeLock(address(crecy), address(cert), admin, 0, 1_000 * 1e18);
+        dist = new RecyDistribution(address(crecy), address(this));
 
         crecy.setMinter(address(dist), true);
         cert.setLockingContract(address(timeLock));
@@ -166,14 +166,14 @@ contract Batch1SecurityAuditTest is Test {
         assertTrue(receiver.observedCompliantDuringCallback(), "Not compliant during callback");
         assertEq(receiver.observedLockAmountDuringCallback(), 2_000 * 1e18);
         assertEq(receiver.observedCertIdInLockDuringCallback(), 1);
-        assertEq(receiver.observedTokenUriDuringCallback(), "ipfs://QmTestCert");
+        assertEq(receiver.observedTokenUriDuringCallback(), cert.tokenURI(1));
         assertEq(receiver.observedCertLockedAmountDuringCallback(), 2_000 * 1e18);
         assertTrue(receiver.reentrantLockReverted(), "Reentrant lock did not revert");
     }
 
     // --- B1-M02: Rotating lockingContract revokes previous MINTER_ROLE ---
     function test_B1_M02_SetLockingContractRevokesOldMinter() public {
-        address newLocking = address(0x9999);
+        address newLocking = address(new TimeLock(address(crecy), address(cert), admin, 0, 1_000 * 1e18));
         assertTrue(cert.hasRole(cert.MINTER_ROLE(), address(timeLock)));
 
         cert.setLockingContract(newLocking);
@@ -184,7 +184,7 @@ contract Batch1SecurityAuditTest is Test {
     // --- B1-M04: Unbounded lock duration rejected ---
     function test_B1_M04_ExcessiveLockDurationReverts() public {
         crecy.approve(address(timeLock), 1_000 * 1e18);
-        vm.expectRevert("Invalid lock");
+        vm.expectRevert(TimeLock.InvalidLockParameters.selector);
         timeLock.lock(1_000 * 1e18, 11 * 365 days);
     }
 
@@ -192,8 +192,8 @@ contract Batch1SecurityAuditTest is Test {
     function test_B1_H03_DistributionPaginationAndCapClamping() public {
         MockReportContract r1 = new MockReportContract();
         MockReportContract r2 = new MockReportContract();
-        dist.whitelistReportContract(address(r1));
-        dist.whitelistReportContract(address(r2));
+        dist.whitelistReportContract(address(r1), 22_000_000 ether);
+        dist.whitelistReportContract(address(r2), 22_000_000 ether);
 
         // Request 15M total across r1 & r2, while only 10M remains under 22M hard cap
         r1.setRewards(6_000_000 * 1e18, 0);

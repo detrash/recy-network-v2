@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.39;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {IERC20Permit} from "lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Permit.sol";
+import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "lib/openzeppelin-contracts/contracts/utils/math/Math.sol";
+import {SafeCast} from "lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol";
+import {Ownable2Step, Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {Pausable} from "lib/openzeppelin-contracts/contracts/utils/Pausable.sol";
 
 /**
- * @title DetrashDirectOTC
+ * @title DetrashDirectOTC (V2 — Settlement-Time Floor & Terms Re-Validation)
  * @author Detrash Tecnologia Ltda. (Recy Network)
  * @notice Bilateral non-custodial atomic DvP OTC desk for direct sales of Detrash treasury cRECY inventory.
  * @dev Resting contract balance is always zero: buyer retains payment tokens via allowance until atomic settlement.
@@ -46,19 +46,10 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         ProposalStatus status;
     }
 
-    /// @notice Utility and traceability token cRECY (18 decimals)
     IERC20 public immutable crecyToken;
-
-    /// @notice Exclusive Detrash treasury wallet (sole cRECY source and payment destination)
     address public detrashTreasury;
-
-    /// @notice Authorized treasury operator permitted to accept or reject proposals
     address public treasuryOperator;
-
-    /// @notice Active keccak256 hash of commercial utility token acquisition terms
     bytes32 public currentCommercialTermsHash;
-
-    /// @notice Optional per-proposal cRECY ceiling limiting hot-operator blast radius (0 = unlimited)
     uint256 public maxCrecyPerProposal;
 
     uint64 public constant MIN_EXPIRATION_DURATION = 1 hours;
@@ -125,12 +116,16 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         _;
     }
 
-    constructor(address _crecyToken, address _detrashTreasury, address _treasuryOperator, bytes32 _initialTermsHash)
-        Ownable(msg.sender)
-    {
+    constructor(
+        address _initialOwner,
+        address _crecyToken,
+        address _detrashTreasury,
+        address _treasuryOperator,
+        bytes32 _initialTermsHash
+    ) Ownable(_initialOwner) {
         if (
-            _crecyToken == address(0) || _crecyToken.code.length == 0 || _detrashTreasury == address(0)
-                || _treasuryOperator == address(0)
+            _initialOwner == address(0) || _crecyToken == address(0) || _crecyToken.code.length == 0
+                || _detrashTreasury == address(0) || _treasuryOperator == address(0)
         ) {
             revert InvalidAddress();
         }
@@ -174,10 +169,8 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         bytes32 _r,
         bytes32 _s
     ) external nonReentrant whenNotPaused returns (uint256 proposalId) {
-        // Validate token whitelist BEFORE invoking external permit()
         if (!paymentTokens[_paymentToken].isSupported) revert UnsupportedPaymentToken();
 
-        // Only invoke permit if existing allowance is insufficient (preserves larger multi-proposal allowances)
         if (IERC20(_paymentToken).allowance(msg.sender, address(this)) < _paymentAmount) {
             try IERC20Permit(_paymentToken)
                 .permit(msg.sender, address(this), _paymentAmount, _permitDeadline, _v, _r, _s) {}
@@ -213,11 +206,28 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         if (block.timestamp > prop.expiration) {
             revert ProposalExpired(prop.expiration, SafeCast.toUint64(block.timestamp));
         }
-        if (!paymentTokens[prop.paymentToken].isSupported) {
+
+        PaymentTokenConfig memory config = paymentTokens[prop.paymentToken];
+        if (!config.isSupported) {
             revert UnsupportedPaymentToken();
         }
         if (maxCrecyPerProposal > 0 && prop.crecyAmount > maxCrecyPerProposal) {
             revert ExceedsMaxCrecyPerProposal(prop.crecyAmount, maxCrecyPerProposal);
+        }
+
+        // M-05: Re-enforce current commercial terms hash, minimum payment, and updated floor price at settlement
+        if (prop.termsAcceptedHash != currentCommercialTermsHash) {
+            revert InvalidTermsHash(prop.termsAcceptedHash, currentCommercialTermsHash);
+        }
+        if (prop.paymentAmount < config.minPaymentAmount) {
+            revert BelowMinimumPayment(prop.paymentAmount, config.minPaymentAmount);
+        }
+        if (config.minPricePerWholeCrecy > 0) {
+            uint256 minRequiredPayment =
+                Math.mulDiv(prop.crecyAmount, config.minPricePerWholeCrecy, 1e18, Math.Rounding.Ceil);
+            if (prop.paymentAmount < minRequiredPayment) {
+                revert BelowMinimumFloorPrice(prop.paymentAmount, minRequiredPayment);
+            }
         }
 
         IERC20 payToken = IERC20(prop.paymentToken);
@@ -234,14 +244,12 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
             revert InsufficientTreasuryBalanceOrAllowance();
         }
 
-        // Effects first (CEI)
         prop.status = ProposalStatus.ACCEPTED;
 
         emit ProposalAccepted(
             _proposalId, buyer, prop.paymentToken, paymentAmount, crecyAmount, msg.sender, block.timestamp
         );
 
-        // Atomic bilateral DvP with exact balance-delta verification
         uint256 treasuryPayBefore = payToken.balanceOf(treasury);
         payToken.safeTransferFrom(buyer, treasury, paymentAmount);
         if (payToken.balanceOf(treasury) - treasuryPayBefore != paymentAmount) {
@@ -300,7 +308,6 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
             revert BelowMinimumPayment(_paymentAmount, config.minPaymentAmount);
         }
 
-        // Ceiling floor price check prevents sub-floor rounding bypass and intermediate overflow
         if (config.minPricePerWholeCrecy > 0) {
             uint256 minRequiredPayment =
                 Math.mulDiv(_crecyAmount, config.minPricePerWholeCrecy, 1e18, Math.Rounding.Ceil);
@@ -421,10 +428,8 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         total = all.length;
         if (offset >= total) return (new uint256[](0), total);
 
-        uint256 end = offset + limit;
-        if (end > total) end = total;
-
-        uint256 len = end - offset;
+        uint256 remaining = total - offset;
+        uint256 len = limit < remaining ? limit : remaining;
         page = new uint256[](len);
         for (uint256 i = 0; i < len; i++) {
             page[i] = all[offset + i];
@@ -435,9 +440,24 @@ contract DetrashDirectOTC is Ownable2Step, ReentrancyGuard, Pausable {
         OTCProposal memory prop = proposals[_proposalId];
         if (prop.status != ProposalStatus.PENDING) return (false, "Proposal is not pending");
         if (block.timestamp > prop.expiration) return (false, "Proposal expired");
-        if (!paymentTokens[prop.paymentToken].isSupported) return (false, "Payment token disabled");
+
+        PaymentTokenConfig memory config = paymentTokens[prop.paymentToken];
+        if (!config.isSupported) return (false, "Payment token disabled");
         if (maxCrecyPerProposal > 0 && prop.crecyAmount > maxCrecyPerProposal) {
             return (false, "Exceeds max cRECY per proposal");
+        }
+        if (prop.termsAcceptedHash != currentCommercialTermsHash) {
+            return (false, "Commercial terms updated");
+        }
+        if (prop.paymentAmount < config.minPaymentAmount) {
+            return (false, "Below minimum payment");
+        }
+        if (config.minPricePerWholeCrecy > 0) {
+            uint256 minRequiredPayment =
+                Math.mulDiv(prop.crecyAmount, config.minPricePerWholeCrecy, 1e18, Math.Rounding.Ceil);
+            if (prop.paymentAmount < minRequiredPayment) {
+                return (false, "Below updated floor price");
+            }
         }
 
         IERC20 payToken = IERC20(prop.paymentToken);

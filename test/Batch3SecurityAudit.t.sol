@@ -141,13 +141,13 @@ contract Batch3SecurityAuditTest is Test {
 
         crecy = new CRecy(admin, 5_000_000 * 1e18);
         usdc = new Batch3MockERC20("USD Coin", "USDC", 6);
-        staking = new cRECYStaking(address(crecy), admin);
+        staking = new cRECYStaking(address(crecy), admin, 0, 22_000_000 ether);
 
-        RecyReportAttributes attributes = new RecyReportAttributes();
+        RecyReportAttributes attributes = new RecyReportAttributes(address(this));
         RecyReportSvg svg = new RecyReportSvg();
         RecyReportData data = new RecyReportData(address(attributes), address(svg));
         RecyReport impl = new RecyReport();
-        factory = new RecyReportFactory(address(impl), address(data));
+        factory = new RecyReportFactory(address(this), address(impl), address(data));
 
         address proxyAddr = factory.deployProxy(
             "Genesis Cluster", "RECY-01", address(crecy), adminWallet, uint64(7 days), 60, 10, 20, 10
@@ -212,7 +212,7 @@ contract Batch3SecurityAuditTest is Test {
         usdc.transfer(buyer, 50_000 * 1e6);
 
         // Deploy DetrashDirectOTC
-        otc = new DetrashDirectOTC(address(crecy), admin, treasuryOperator, TERMS_HASH);
+        otc = new DetrashDirectOTC(address(this), address(crecy), admin, treasuryOperator, TERMS_HASH);
         otc.configurePaymentToken(address(usdc), true, 50 * 1e6, 50_000); // min 50 USDC, floor $0.05/cRECY
         crecy.approve(address(otc), 500_000 * 1e18);
     }
@@ -230,7 +230,7 @@ contract Batch3SecurityAuditTest is Test {
 
         vm.startPrank(generator);
         usdc.approve(address(cert), 50 * 1e6);
-        cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, 0); // minCRecyOut == 0
+        cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, uint64(vm.getBlockTimestamp() + 1 hours)); // minCRecyOut == 0
         vm.stopPrank();
 
         // 50% of 50 USDC = 25 USDC must be queued in pendingBuybackUsdc, NOT sent to cRECYStaking
@@ -239,7 +239,7 @@ contract Batch3SecurityAuditTest is Test {
         assertEq(usdc.balanceOf(adminWallet), 15 * 1e6);
 
         // Admin executes queued buyback through RecyV4SwapAdapter with strict slippage guard
-        uint256 crecyOut = cert.executePendingBuyback(address(usdc), 25 * 1e6, 500 * 1e18);
+        uint256 crecyOut = cert.executePendingBuyback(address(usdc), 25 * 1e6, 500 * 1e18, uint64(vm.getBlockTimestamp() + 1 hours));
         assertEq(crecyOut, 500 * 1e18);
         assertEq(cert.pendingBuybackUsdc(address(usdc)), 0);
         assertEq(usdc.allowance(address(cert), address(v4Adapter)), 0);
@@ -258,7 +258,7 @@ contract Batch3SecurityAuditTest is Test {
         vm.startPrank(generator);
         usdc.approve(address(cert), 50 * 1e6);
         // Attacker passes impossible minCRecyOut to force catch branch
-        cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, type(uint256).max);
+        cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, uint64(vm.getBlockTimestamp() + 1 hours));
         vm.stopPrank();
 
         assertEq(usdc.balanceOf(address(staking)), 0, "Failed buyback burned USDC in staking!");
@@ -280,7 +280,7 @@ contract Batch3SecurityAuditTest is Test {
 
         vm.startPrank(generator);
         usdc.approve(address(cert), 50 * 1e6);
-        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, 500 * 1e18);
+        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, uint64(vm.getBlockTimestamp() + 1 hours));
 
         vm.expectRevert(RecyTraceabilityCertificate.CertificateIsSoulbound.selector);
         cert.transferFrom(generator, buyer, certId);
@@ -300,7 +300,7 @@ contract Batch3SecurityAuditTest is Test {
 
         vm.startPrank(generator);
         usdc.approve(address(cert), 50 * 1e6);
-        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, 500 * 1e18);
+        uint256 certId = cert.mintCertificate(startTs, endTs, refs, address(usdc), 0, 0, uint64(vm.getBlockTimestamp() + 1 hours));
         vm.stopPrank();
 
         vm.prank(generator);

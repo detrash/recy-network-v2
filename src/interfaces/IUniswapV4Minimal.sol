@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
@@ -73,11 +73,11 @@ library UniswapV4Math {
      * @param usdc Circle USDC address (6 decimals).
      * @param priceMicroUsdcPerWholeCrecy Price of 1 whole cRECY in micro-USDC (e.g., 50_000 = $0.05).
      */
-    function computeCrecyUsdcSqrtPriceX96(
-        address crecy,
-        address usdc,
-        uint256 priceMicroUsdcPerWholeCrecy
-    ) internal pure returns (uint160 sqrtPriceX96) {
+    function computeCrecyUsdcSqrtPriceX96(address crecy, address usdc, uint256 priceMicroUsdcPerWholeCrecy)
+        internal
+        pure
+        returns (uint160 sqrtPriceX96)
+    {
         if (crecy == address(0) || usdc == address(0) || crecy == usdc) revert InvalidTokenPair();
         if (priceMicroUsdcPerWholeCrecy == 0) revert InvalidInitialPrice();
 

@@ -1,0 +1,274 @@
+[
+  {
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "_attributesAddress",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "_svgAddress",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "attributes",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract RecyReportAttributes"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "svg",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract RecyReportSvg"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "tokenJson",
+    "inputs": [
+      {
+        "name": "_tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_status",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "_token",
+        "type": "address",
+        "internalType": "contract ERC20"
+      },
+      {
+        "name": "_reward",
+        "type": "tuple",
+        "internalType": "struct RecyTypes.RecyReward",
+        "components": [
+          {
+            "name": "rewardAmount",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "rewardUnlockDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "_info",
+        "type": "tuple",
+        "internalType": "struct RecyTypes.RecyInfo",
+        "components": [
+          {
+            "name": "validator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "recycler",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "recycleDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "validationDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "wasteAmount",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      },
+      {
+        "name": "_materials",
+        "type": "tuple[]",
+        "internalType": "struct RecyTypes.RecyMaterials[]",
+        "components": [
+          {
+            "name": "material",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "recycleType",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "recycleShape",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "disposalMethod",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "amountRecycled",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "tokenUriAttributes",
+    "inputs": [
+      {
+        "name": "_tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_status",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "_token",
+        "type": "address",
+        "internalType": "contract ERC20"
+      },
+      {
+        "name": "_reward",
+        "type": "tuple",
+        "internalType": "struct RecyTypes.RecyReward",
+        "components": [
+          {
+            "name": "rewardAmount",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "rewardUnlockDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "_info",
+        "type": "tuple",
+        "internalType": "struct RecyTypes.RecyInfo",
+        "components": [
+          {
+            "name": "validator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "recycler",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "recycleDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "validationDate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "wasteAmount",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      },
+      {
+        "name": "_materials",
+        "type": "tuple[]",
+        "internalType": "struct RecyTypes.RecyMaterials[]",
+        "components": [
+          {
+            "name": "material",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "recycleType",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "recycleShape",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "disposalMethod",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "amountRecycled",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "error",
+    "name": "AddressInvalid",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RecyReportInvalidStatus",
+    "inputs": []
+  }
+]

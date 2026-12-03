@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "chainId": "1",
+  "createdAt": 1796242515179,
+  "meta": {
+    "name": "Recy Network V2 Security Hardening — Treasury Safe",
+    "description": "Revokes retired OTC V1 cRECY allowance and approves DetrashDirectOTC V2.",
+    "txBuilderVersion": "1.16.3",
+    "createdFromSafeAddress": "0x1EF3a7ba64f313a9b32A2B1519250E6C1D476356",
+    "createdFromOwnerAddress": "",
+    "checksum": "0x833cb9fa47d42af475b61425906628ad5d138cedd07478b7ea208e9c99a738d4"
+  },
+  "transactions": []
+}

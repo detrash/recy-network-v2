@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Ownable} from "lib/openzeppelin-contracts/contracts/access/Ownable.sol";
+import {Ownable2Step} from "lib/openzeppelin-contracts/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
 
 interface IRecyReportRewardView {
     function rewardTotal() external view returns (uint256);
@@ -17,49 +17,86 @@ interface ICRecyMintable {
     function mint(address to, uint256 amount) external;
 }
 
+/**
+ * @title RecyDistribution (V2 — Capped Per-Hub Minting & Fault-Isolated Batching)
+ * @notice Manages cRECY emissions from the 22M hard cap to registered RecyReport hub proxies.
+ */
 contract RecyDistribution is Ownable2Step, ReentrancyGuard {
     ICRecyMintable public immutable token;
 
-    /// @notice Array to track all registered report contracts
     address[] public reportContracts;
-
-    /// @notice O(1) membership registry replacing linear scans
     mapping(address => bool) public isRegisteredReport;
-
-    /// @notice Mapping to track total tokens minted to each report contract
     mapping(address => uint256) public totalMintedToReport;
-
-    /// @notice Mapping to track blacklisted report contracts
+    mapping(address => uint256) public hubMintCap;
     mapping(address => bool) public blacklistedReports;
 
     event TokensMinted(address indexed reportContract, uint256 amount);
-    event ReportContractAdded(address indexed reportContract);
+    event ReportContractAdded(address indexed reportContract, uint256 mintCap);
     event ReportContractBlacklisted(address indexed reportContract);
-    event ReportContractWhitelisted(address indexed reportContract);
+    event ReportContractWhitelisted(address indexed reportContract, uint256 mintCap);
+    event HubMintCapUpdated(address indexed reportContract, uint256 previousCap, uint256 newCap);
+    event ReportMintSkipped(address indexed reportContract, string reason);
 
-    constructor(address _token) Ownable(msg.sender) {
-        require(_token != address(0) && _token.code.length > 0, "Invalid token contract");
+    error InvalidTokenContract();
+    error InvalidOwner();
+    error InvalidReportContract();
+    error IncompatibleReportInterface();
+    error ZeroMintCap();
+    error ReportNotFound();
+    error ReportAlreadyBlacklisted();
+    error ReportIsBlacklisted();
+    error NoTokensToMint();
+    error StartOutOfBounds();
+
+    constructor(address _token, address _initialOwner) Ownable(_initialOwner) {
+        if (_token == address(0) || _token.code.length == 0) revert InvalidTokenContract();
+        if (_initialOwner == address(0)) revert InvalidOwner();
         token = ICRecyMintable(_token);
     }
 
-    function whitelistReportContract(address _reportContract) external onlyOwner {
-        require(_reportContract != address(0) && _reportContract.code.length > 0, "Invalid report contract");
+    function whitelistReportContract(address _reportContract, uint256 _mintCap) external onlyOwner {
+        if (_reportContract == address(0) || _reportContract.code.length == 0) revert InvalidReportContract();
+        if (_mintCap == 0) revert ZeroMintCap();
+
+        // Probe required reward view interface before registering
+        IRecyReportRewardView report = IRecyReportRewardView(_reportContract);
+        try report.rewardTotal() returns (uint256) {
+            try report.rewardClaimed() returns (uint256) {}
+            catch {
+                revert IncompatibleReportInterface();
+            }
+        } catch {
+            revert IncompatibleReportInterface();
+        }
 
         if (!isRegisteredReport[_reportContract]) {
             isRegisteredReport[_reportContract] = true;
             reportContracts.push(_reportContract);
-            emit ReportContractAdded(_reportContract);
+            hubMintCap[_reportContract] = _mintCap;
+            emit ReportContractAdded(_reportContract, _mintCap);
         } else {
             blacklistedReports[_reportContract] = false;
+            uint256 previousCap = hubMintCap[_reportContract];
+            hubMintCap[_reportContract] = _mintCap;
+            if (previousCap != _mintCap) {
+                emit HubMintCapUpdated(_reportContract, previousCap, _mintCap);
+            }
         }
 
-        emit ReportContractWhitelisted(_reportContract);
+        emit ReportContractWhitelisted(_reportContract, _mintCap);
+    }
+
+    function setHubMintCap(address _reportContract, uint256 _newMintCap) external onlyOwner {
+        if (!isRegisteredReport[_reportContract]) revert ReportNotFound();
+        uint256 previousCap = hubMintCap[_reportContract];
+        hubMintCap[_reportContract] = _newMintCap;
+        emit HubMintCapUpdated(_reportContract, previousCap, _newMintCap);
     }
 
     function blacklistReportContract(address _reportContract) external onlyOwner {
-        require(_reportContract != address(0), "Zero address not allowed");
-        require(isRegisteredReport[_reportContract], "Report contract not found");
-        require(!blacklistedReports[_reportContract], "Report contract already blacklisted");
+        if (_reportContract == address(0)) revert InvalidReportContract();
+        if (!isRegisteredReport[_reportContract]) revert ReportNotFound();
+        if (blacklistedReports[_reportContract]) revert ReportAlreadyBlacklisted();
 
         blacklistedReports[_reportContract] = true;
         emit ReportContractBlacklisted(_reportContract);
@@ -71,29 +108,47 @@ contract RecyDistribution is Ownable2Step, ReentrancyGuard {
         return maxSup > curSup ? maxSup - curSup : 0;
     }
 
-    function _computeShortfall(address _reportContract) internal view returns (uint256) {
+    function _remainingHubCap(address _reportContract) internal view returns (uint256) {
+        uint256 cap = hubMintCap[_reportContract];
+        uint256 minted = totalMintedToReport[_reportContract];
+        return cap > minted ? cap - minted : 0;
+    }
+
+    function _tryComputeShortfall(address _reportContract) internal view returns (bool ok, uint256 shortfall) {
         IRecyReportRewardView report = IRecyReportRewardView(_reportContract);
-        uint256 totalRewards = report.rewardTotal();
-        uint256 claimedRewards = report.rewardClaimed();
-        uint256 shouldHave = totalRewards > claimedRewards ? totalRewards - claimedRewards : 0;
-        uint256 contractBalance = token.balanceOf(_reportContract);
-        return shouldHave > contractBalance ? shouldHave - contractBalance : 0;
+        try report.rewardTotal() returns (uint256 totalRewards) {
+            try report.rewardClaimed() returns (uint256 claimedRewards) {
+                uint256 shouldHave = totalRewards > claimedRewards ? totalRewards - claimedRewards : 0;
+                uint256 contractBalance = token.balanceOf(_reportContract);
+                shortfall = shouldHave > contractBalance ? shouldHave - contractBalance : 0;
+                return (true, shortfall);
+            } catch {
+                return (false, 0);
+            }
+        } catch {
+            return (false, 0);
+        }
     }
 
     function calculateTokensToMint(address _reportContract) public view returns (uint256 tokensToMint) {
-        require(isRegisteredReport[_reportContract], "Report contract not found");
-        require(!blacklistedReports[_reportContract], "Report contract is blacklisted");
+        if (!isRegisteredReport[_reportContract]) revert ReportNotFound();
+        if (blacklistedReports[_reportContract]) revert ReportIsBlacklisted();
 
-        uint256 shortfall = _computeShortfall(_reportContract);
-        uint256 remaining = _remainingMintableSupply();
-        tokensToMint = shortfall > remaining ? remaining : shortfall;
+        (bool ok, uint256 shortfall) = _tryComputeShortfall(_reportContract);
+        if (!ok) revert IncompatibleReportInterface();
+
+        uint256 hubCapLeft = _remainingHubCap(_reportContract);
+        uint256 supplyLeft = _remainingMintableSupply();
+
+        tokensToMint = shortfall;
+        if (tokensToMint > hubCapLeft) tokensToMint = hubCapLeft;
+        if (tokensToMint > supplyLeft) tokensToMint = supplyLeft;
     }
 
     function mintTokensToReport(address _reportContract) external nonReentrant onlyOwner {
         uint256 tokensToMint = calculateTokensToMint(_reportContract);
-        require(tokensToMint > 0, "No tokens need to be minted");
+        if (tokensToMint == 0) revert NoTokensToMint();
 
-        // Effects first (CEI)
         totalMintedToReport[_reportContract] += tokensToMint;
         emit TokensMinted(_reportContract, tokensToMint);
 
@@ -105,62 +160,118 @@ contract RecyDistribution is Ownable2Step, ReentrancyGuard {
     }
 
     /**
-     * @notice Paginated batch minting to keep gas strictly below Ethereum Mainnet EIP-7825 cap.
+     * @notice Overflow-safe paginated batch minting keeping gas below Ethereum Mainnet EIP-7825 cap.
      */
     function mintTokensToReportsRange(uint256 startIndex, uint256 limit) external nonReentrant onlyOwner {
-        require(startIndex < reportContracts.length, "Start out of bounds");
-        uint256 endIndex = startIndex + limit;
-        if (endIndex > reportContracts.length) {
-            endIndex = reportContracts.length;
-        }
-        _mintRange(startIndex, endIndex);
+        uint256 len = reportContracts.length;
+        if (startIndex >= len) revert StartOutOfBounds();
+
+        uint256 remainingSlots = len - startIndex;
+        uint256 count = limit < remainingSlots ? limit : remainingSlots;
+        _mintRange(startIndex, startIndex + count);
     }
 
     function _mintRange(uint256 startIndex, uint256 endIndex) internal {
         uint256 totalMinted = 0;
-        uint256 remaining = _remainingMintableSupply();
+        uint256 remainingSupply = _remainingMintableSupply();
 
-        for (uint256 i = startIndex; i < endIndex && remaining > 0; i++) {
+        for (uint256 i = startIndex; i < endIndex && remainingSupply > 0; i++) {
             address reportContract = reportContracts[i];
-            if (blacklistedReports[reportContract]) {
+            if (blacklistedReports[reportContract]) continue;
+
+            (bool ok, uint256 shortfall) = _tryComputeShortfall(reportContract);
+            if (!ok) {
+                emit ReportMintSkipped(reportContract, "Hub reward view reverted");
                 continue;
             }
 
-            uint256 shortfall = _computeShortfall(reportContract);
-            uint256 tokensToMint = shortfall > remaining ? remaining : shortfall;
+            uint256 hubCapLeft = _remainingHubCap(reportContract);
+            uint256 tokensToMint = shortfall;
+            if (tokensToMint > hubCapLeft) tokensToMint = hubCapLeft;
+            if (tokensToMint > remainingSupply) tokensToMint = remainingSupply;
 
             if (tokensToMint > 0) {
-                remaining -= tokensToMint;
                 totalMintedToReport[reportContract] += tokensToMint;
-                totalMinted += tokensToMint;
-                emit TokensMinted(reportContract, tokensToMint);
-
-                token.mint(reportContract, tokensToMint);
+                try token.mint(reportContract, tokensToMint) {
+                    remainingSupply -= tokensToMint;
+                    totalMinted += tokensToMint;
+                    emit TokensMinted(reportContract, tokensToMint);
+                } catch {
+                    totalMintedToReport[reportContract] -= tokensToMint;
+                    emit ReportMintSkipped(reportContract, "Token mint reverted");
+                }
             }
         }
 
-        require(totalMinted > 0, "No tokens needed to be minted");
+        if (totalMinted == 0) revert NoTokensToMint();
+    }
+
+    /**
+     * @notice Fault-tolerant aggregate unminted shortfall across all active hubs (capped to remaining supply).
+     */
+    function getGlobalUnmintedShortfall() external view returns (uint256 totalShortfall) {
+        uint256 remainingSupply = _remainingMintableSupply();
+        uint256 len = reportContracts.length;
+
+        for (uint256 i = 0; i < len && totalShortfall < remainingSupply; i++) {
+            address reportContract = reportContracts[i];
+            if (blacklistedReports[reportContract]) continue;
+
+            (bool ok, uint256 shortfall) = _tryComputeShortfall(reportContract);
+            if (!ok) continue;
+
+            uint256 hubCapLeft = _remainingHubCap(reportContract);
+            if (shortfall > hubCapLeft) shortfall = hubCapLeft;
+
+            uint256 room = remainingSupply - totalShortfall;
+            totalShortfall += shortfall > room ? room : shortfall;
+        }
     }
 
     function getAllReportContracts() external view returns (address[] memory) {
         return reportContracts;
     }
 
+    function getActiveReportContractsPaginated(uint256 offset, uint256 limit)
+        external
+        view
+        returns (address[] memory page, uint256 totalRegistered)
+    {
+        totalRegistered = reportContracts.length;
+        if (offset >= totalRegistered) return (new address[](0), totalRegistered);
+
+        uint256 remaining = totalRegistered - offset;
+        uint256 scanCount = limit < remaining ? limit : remaining;
+
+        uint256 activeInWindow = 0;
+        for (uint256 i = 0; i < scanCount; i++) {
+            if (!blacklistedReports[reportContracts[offset + i]]) {
+                activeInWindow++;
+            }
+        }
+
+        page = new address[](activeInWindow);
+        uint256 idx = 0;
+        for (uint256 i = 0; i < scanCount; i++) {
+            address hub = reportContracts[offset + i];
+            if (!blacklistedReports[hub]) {
+                page[idx++] = hub;
+            }
+        }
+    }
+
     function getActiveReportContracts() external view returns (address[] memory) {
         uint256 activeCount = 0;
         uint256 len = reportContracts.length;
         for (uint256 i = 0; i < len; i++) {
-            if (!blacklistedReports[reportContracts[i]]) {
-                activeCount++;
-            }
+            if (!blacklistedReports[reportContracts[i]]) activeCount++;
         }
 
         address[] memory activeContracts = new address[](activeCount);
         uint256 index = 0;
         for (uint256 i = 0; i < len; i++) {
             if (!blacklistedReports[reportContracts[i]]) {
-                activeContracts[index] = reportContracts[i];
-                index++;
+                activeContracts[index++] = reportContracts[i];
             }
         }
         return activeContracts;
@@ -174,9 +285,7 @@ contract RecyDistribution is Ownable2Step, ReentrancyGuard {
         uint256 activeCount = 0;
         uint256 len = reportContracts.length;
         for (uint256 i = 0; i < len; i++) {
-            if (!blacklistedReports[reportContracts[i]]) {
-                activeCount++;
-            }
+            if (!blacklistedReports[reportContracts[i]]) activeCount++;
         }
         return activeCount;
     }
