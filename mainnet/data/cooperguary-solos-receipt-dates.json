@@ -1,0 +1,380 @@
+{
+  "_meta": {
+    "description": "Weighing dates (America/Bahia, UTC-03:00) extracted from all 52 Cooperguary-Solos receipt evidences.",
+    "timezone": "-03:00",
+    "note": "Lookup is matched by decoded filename (case-insensitive). Unknown filenames automatically fall back to latest Ethereum Mainnet block timestamp minus 5 seconds."
+  },
+  "receipts": {
+    "Cardboard - 280kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-10T14:20:09-03:00",
+      "recycleDateUnix": 1641835209,
+      "source": "Bahia Ecologia #55735",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 280
+    },
+    "Cardboard - 830kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-29T14:15:32-03:00",
+      "recycleDateUnix": 1638206132,
+      "source": "Bahia Ecologia #52713",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 830
+    },
+    "Cardboard - 970kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-14T11:46:57-03:00",
+      "recycleDateUnix": 1639493217,
+      "source": "Bahia Ecologia #53764",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 970
+    },
+    "Cardboard - 980kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-07T08:32:45-03:00",
+      "recycleDateUnix": 1638876765,
+      "source": "CSP #999",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 980
+    },
+    "Cardboard - 1090kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-21T14:00:02-03:00",
+      "recycleDateUnix": 1640106002,
+      "source": "Bahia Ecologia #54258",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 1090
+    },
+    "Cardboard - 1130kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-20T16:35:24-03:00",
+      "recycleDateUnix": 1642707324,
+      "source": "Bahia Ecologia #56443",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 1130
+    },
+    "Cardboard - 1470kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-13T10:30:31-03:00",
+      "recycleDateUnix": 1639402231,
+      "source": "Bahia Ecologia #53656",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 1470
+    },
+    "Cardboard - 1550kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-20T09:53:49-03:00",
+      "recycleDateUnix": 1640004829,
+      "source": "CSP #1027",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 1550
+    },
+    "Cardboard - 1650kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-07T09:38:41-03:00",
+      "recycleDateUnix": 1638880721,
+      "source": "CSP #1000",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 1650
+    },
+    "Cardboard - 1650kg - Cooperguary-Solos.pdf": {
+      "recycleDateIso": "2021-11-11T16:12:12-03:00",
+      "recycleDateUnix": 1636657932,
+      "source": "Bahia Ecologia #51611",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 1650
+    },
+    "Cardboard - 1700kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-01T10:14:39-03:00",
+      "recycleDateUnix": 1638364479,
+      "source": "CSP #989",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 1700
+    },
+    "Cardboard - 1730kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-02T10:18:05-03:00",
+      "recycleDateUnix": 1638451085,
+      "source": "CSP #991",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 1730
+    },
+    "Cardboard - 1850kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-02-10T11:06:52-03:00",
+      "recycleDateUnix": 1644502012,
+      "source": "CSP #1107",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 1850
+    },
+    "Cardboard - 2400kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-06T11:53:33-03:00",
+      "recycleDateUnix": 1638802413,
+      "source": "Bahia Ecologia #53200",
+      "originalMaterial": "PAPELÃO",
+      "weightKg": 2400
+    },
+    "Cardboard - 2510kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-20T15:00:42-03:00",
+      "recycleDateUnix": 1640023242,
+      "source": "CSP #1028",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 2510
+    },
+    "Cardboard - 2820kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-14T12:00:00-03:00",
+      "recycleDateUnix": 1642172400,
+      "source": "Produmaster Nordeste (14/01/2022)",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 2820
+    },
+    "Cardboard - 3070kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-07T15:25:04-03:00",
+      "recycleDateUnix": 1638901504,
+      "source": "CSP #1002",
+      "originalMaterial": "PAPELAO",
+      "weightKg": 3070
+    },
+    "Glass - 5060kg - Cooperguary-Solos.JPG": {
+      "recycleDateIso": "2021-11-05T11:16:20-03:00",
+      "recycleDateUnix": 1636121780,
+      "source": "BN Posto de Pesagem #000045072",
+      "originalMaterial": "VIDRO",
+      "weightKg": 5060
+    },
+    "Glass - 6150kg - Cooperguary-Solos.pdf": {
+      "recycleDateIso": "2021-11-17T11:00:50-03:00",
+      "recycleDateUnix": 1637157650,
+      "source": "BN Posto de Pesagem #000045683",
+      "originalMaterial": "VIDRO",
+      "weightKg": 6150
+    },
+    "Metal - 180kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-13T15:03:38-03:00",
+      "recycleDateUnix": 1639418618,
+      "source": "BN Posto de Pesagem #000047160",
+      "originalMaterial": "S FERRO",
+      "weightKg": 180
+    },
+    "Metal - 330kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-22T14:46:20-03:00",
+      "recycleDateUnix": 1637603180,
+      "source": "BN Posto de Pesagem #000046003",
+      "originalMaterial": "S FERRO",
+      "weightKg": 330
+    },
+    "Metal - 440kg - Cooperguary-Solos.JPG": {
+      "recycleDateIso": "2021-11-09T10:56:30-03:00",
+      "recycleDateUnix": 1636466190,
+      "source": "BN Posto de Pesagem #000045265",
+      "originalMaterial": "S FERRO",
+      "weightKg": 440
+    },
+    "Metal - 670kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-18T10:58:30-03:00",
+      "recycleDateUnix": 1642514310,
+      "source": "BN Posto de Pesagem #000049476",
+      "originalMaterial": "S FERRO",
+      "weightKg": 670
+    },
+    "Metal - 1100kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-18T11:21:25-03:00",
+      "recycleDateUnix": 1642515685,
+      "source": "BN Posto de Pesagem #000049483",
+      "originalMaterial": "S FERRO",
+      "weightKg": 1100
+    },
+    "Metal - 1300kg - Cooperguary-Solos.JPG": {
+      "recycleDateIso": "2021-11-09T10:41:40-03:00",
+      "recycleDateUnix": 1636465300,
+      "source": "BN Posto de Pesagem #000045262",
+      "originalMaterial": "S FERRO",
+      "weightKg": 1300
+    },
+    "Metal - 1590kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-17T13:37:59-03:00",
+      "recycleDateUnix": 1639759079,
+      "source": "BN Posto de Pesagem #000047467",
+      "originalMaterial": "S FERRO",
+      "weightKg": 1590
+    },
+    "Metal - 1870kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-22T15:10:40-03:00",
+      "recycleDateUnix": 1637604640,
+      "source": "BN Posto de Pesagem #000046008",
+      "originalMaterial": "S FERRO",
+      "weightKg": 1870
+    },
+    "Metal - 1880kg + 590kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-30T10:21:50-03:00",
+      "recycleDateUnix": 1638278510,
+      "source": "BN Posto de Pesagem #000046493 + #000046487",
+      "originalMaterial": "S FERRO",
+      "weightKg": 2470
+    },
+    "Paper - 1070kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-15T13:39:55-03:00",
+      "recycleDateUnix": 1639586395,
+      "source": "Bahia Ecologia #53843",
+      "originalMaterial": "PAPEL",
+      "weightKg": 1070
+    },
+    "Paper - 1560kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-13T15:52:07-03:00",
+      "recycleDateUnix": 1639421527,
+      "source": "Bahia Ecologia #53704",
+      "originalMaterial": "PAPEL",
+      "weightKg": 1560
+    },
+    "Paper - 2270kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-14T11:28:03-03:00",
+      "recycleDateUnix": 1642170483,
+      "source": "Bahia Ecologia #56015",
+      "originalMaterial": "PAPEL",
+      "weightKg": 2270
+    },
+    "Paper - 4050kg - Cooperguary-Solos.JPG": {
+      "recycleDateIso": "2021-11-11T10:56:32-03:00",
+      "recycleDateUnix": 1636638992,
+      "source": "Bahia Ecologia #51571",
+      "originalMaterial": "REVISTA (CORREIO)",
+      "weightKg": 4050
+    },
+    "Paper - 4210kg - Cooperguary-Solos.JPG": {
+      "recycleDateIso": "2021-11-09T08:23:52-03:00",
+      "recycleDateUnix": 1636457032,
+      "source": "Bahia Ecologia #51390",
+      "originalMaterial": "PAPEL",
+      "weightKg": 4210
+    },
+    "Paper - 4690kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-06T15:00:54-03:00",
+      "recycleDateUnix": 1641492054,
+      "source": "Bahia Ecologia #55382",
+      "originalMaterial": "PAPEL",
+      "weightKg": 4690
+    },
+    "Paper - 4740kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-26T15:03:59-03:00",
+      "recycleDateUnix": 1637949839,
+      "source": "Bahia Ecologia #52579",
+      "originalMaterial": "REVISTA (CORREIO)",
+      "weightKg": 4740
+    },
+    "Paper - 4750kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-23T17:01:33-03:00",
+      "recycleDateUnix": 1640289693,
+      "source": "Bahia Ecologia #54484",
+      "originalMaterial": "REVISTA (CORREIO)",
+      "weightKg": 4750
+    },
+    "Paper - 5640kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-08T07:05:26-03:00",
+      "recycleDateUnix": 1641636326,
+      "source": "Bahia Ecologia #55565",
+      "originalMaterial": "PAPEL",
+      "weightKg": 5640
+    },
+    "Paper - 6410kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-10T14:28:23-03:00",
+      "recycleDateUnix": 1641835703,
+      "source": "Bahia Ecologia #55732",
+      "originalMaterial": "PAPEL",
+      "weightKg": 6410
+    },
+    "Paper - 7030kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-21T13:46:01-03:00",
+      "recycleDateUnix": 1642783561,
+      "source": "Bahia Ecologia #56494",
+      "originalMaterial": "REVISTA (CORREIO)",
+      "weightKg": 7030
+    },
+    "Plastic - 420kg - Cooperguary-Solos.jpeg": {
+      "recycleDateIso": "2021-10-29T11:22:34-03:00",
+      "recycleDateUnix": 1635517354,
+      "source": "Bahia Ecologia #50804",
+      "originalMaterial": "PET",
+      "weightKg": 420
+    },
+    "Plastic - 488kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-17T15:02:11-03:00",
+      "recycleDateUnix": 1639764131,
+      "source": "JR Metais #000005437",
+      "originalMaterial": "PET",
+      "weightKg": 488
+    },
+    "Plastic - 550kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-12T12:00:00-03:00",
+      "recycleDateUnix": 1641999600,
+      "source": "CSP Romaneio #84326 (12/01/2022)",
+      "originalMaterial": "8 CADEIRA",
+      "weightKg": 550
+    },
+    "Plastic - 630kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-11T13:05:43-03:00",
+      "recycleDateUnix": 1641917143,
+      "source": "JR Metais #000005790",
+      "originalMaterial": "PVC",
+      "weightKg": 630
+    },
+    "Plastic - 690kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2022-01-12T12:00:00-03:00",
+      "recycleDateUnix": 1641999600,
+      "source": "CSP Romaneio #84204 (12/01/2022)",
+      "originalMaterial": "9 BALDE",
+      "weightKg": 690
+    },
+    "Plastic - 770kg - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-25T11:39:08-03:00",
+      "recycleDateUnix": 1637851148,
+      "source": "Bahia Ecologia #52456",
+      "originalMaterial": "PET",
+      "weightKg": 770
+    },
+    "Plastic - 1520kg - invalid (1) - Cooperguary-Solos.pdf": {
+      "recycleDateIso": "2021-11-16T15:43:04-03:00",
+      "recycleDateUnix": 1637088184,
+      "source": "Braco Forte #005793/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 1520,
+      "invalid": true
+    },
+    "Plastic - 1660kg - invalid (2) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-26T08:21:11-03:00",
+      "recycleDateUnix": 1637925671,
+      "source": "Braco Forte #005979/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 1660,
+      "invalid": true
+    },
+    "Plastic - 1660kg - invalid (3) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-26T08:21:11-03:00",
+      "recycleDateUnix": 1637925671,
+      "source": "Braco Forte #005979/21 duplicate (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 1660,
+      "invalid": true
+    },
+    "Plastic - 1200kg - invalid (4) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-30T08:12:56-03:00",
+      "recycleDateUnix": 1638270776,
+      "source": "Braco Forte #006035/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 1200,
+      "invalid": true
+    },
+    "Plastic - 1900kg - invalid (5) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-11-30T11:18:21-03:00",
+      "recycleDateUnix": 1638281901,
+      "source": "Braco Forte #006042/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 1900,
+      "invalid": true
+    },
+    "Plastic - 3170kg - invalid (6) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-06T10:28:04-03:00",
+      "recycleDateUnix": 1638797284,
+      "source": "Braco Forte #006135/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 3170,
+      "invalid": true
+    },
+    "Plastic - 2000kg - invalid (7) - Cooperguary-Solos.jpg": {
+      "recycleDateIso": "2021-12-08T10:59:31-03:00",
+      "recycleDateUnix": 1638971971,
+      "source": "Braco Forte #006173/21 (PESAGEM EXTERNA / NORDESTE TUBETES)",
+      "originalMaterial": "PESAGEM EXTERNA",
+      "weightKg": 2000,
+      "invalid": true
+    }
+  }
+}

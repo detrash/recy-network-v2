@@ -1,0 +1,57 @@
+# Example Cloudflare R2 Public Evidence URLs (one URL per line).
+# Replace https://pub-REPLACE_ME.r2.dev/solos-evidencias with your actual Cloudflare R2 public URL prefix,
+# or pass `--local-dir "C:\Users\phili\Downloads\SOLOS Evidencias" --r2-base-url "https://<your-r2-public-url>"`
+# directly to mainnet/scripts/deploy-recy-reports-from-r2.mjs.
+
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%20280kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%20830kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%20970kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%20980kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201090kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201130kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201470kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201550kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201650kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201650kg%20-%20Cooperguary-Solos.pdf
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201700kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201730kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%201850kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%202400kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%202510kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%202820kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Cardboard%20-%203070kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Glass%20-%205060kg%20-%20Cooperguary-Solos.JPG
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Glass%20-%206150kg%20-%20Cooperguary-Solos.pdf
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%20180kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%20330kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%20440kg%20-%20Cooperguary-Solos.JPG
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%20670kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%201100kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%201300kg%20-%20Cooperguary-Solos.JPG
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%201590kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%201870kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Metal%20-%201880kg%20%2B%20590kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%201070kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%201560kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%202270kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%204050kg%20-%20Cooperguary-Solos.JPG
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%204210kg%20-%20Cooperguary-Solos.JPG
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%204690kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%204740kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%204750kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%205640kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%206410kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Paper%20-%207030kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20420kg%20-%20Cooperguary-Solos.jpeg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20488kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20550kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20630kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20690kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Plastic%20-%20770kg%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%201520kg%20-%20invalid%20(1)%20-%20Cooperguary-Solos.pdf
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%201660kg%20-%20invalid%20(2)%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%201660kg%20-%20invalid%20(3)%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%201200kg%20-%20invalid%20(4)%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%201900kg%20-%20invalid%20(5)%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%203170kg%20-%20invalid%20(6)%20-%20Cooperguary-Solos.jpg
+https://pub-REPLACE_ME.r2.dev/solos-evidencias/Invalidated%20Evidences/Plastic%20-%202000kg%20-%20invalid%20(7)%20-%20Cooperguary-Solos.jpg
